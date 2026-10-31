@@ -568,6 +568,79 @@ describe('bangKeThoNdMccEngine', () => {
     expect(outNcc.getRow(2).getCell(2).value).toBe('MCC');
     expect(outNcc.getRow(3).getCell(1).value).toBe('2000000008');
   });
+
+  it('sorts MCC-clv trips by actual destination and keeps invoice order inside a trip', async () => {
+    const initCache = jest.spyOn(bangKeThoPricingLookup, 'initCache').mockResolvedValue();
+    const lookupCustomer = jest.spyOn(bangKeThoPricingLookup, 'lookupCustomer').mockImplementation(async (params) => {
+      const places: Record<string, string> = {
+        'Khach Bac': 'Bắc Ninh',
+        'Khach Dong': 'Đồng Nai',
+        'Khach An': 'An Giang',
+        'Khach Small': 'An Giang',
+      };
+      const dest = places[params.tenKhachHang];
+      if (!dest) return null;
+      return {
+        diem_tra_hang: params.tenKhachHang,
+        tuyen_phuong: dest,
+        diem_giao_hang_tinh_phi: dest,
+        customer_id: 1,
+        is_partial_match: false,
+        matched_address: '',
+      };
+    });
+    const lookupRate = jest.spyOn(bangKeThoPricingLookup, 'lookupTransportRate').mockResolvedValue(1000);
+    const lookupFees = jest.spyOn(bangKeThoPricingLookup, 'lookupSurcharges').mockImplementation(async (params) => ({
+      phi_boc_xep: params.tenKhachHang === 'Khach Dong' ? 9000 : 100,
+      phi_chuyen_tai: null,
+      phi_ghep_diem: null,
+    }));
+
+    try {
+      const wb = new ExcelJS.Workbook();
+      const mcc = wb.addWorksheet('MCC');
+      mcc.addRow(FACTORY_HEADERS);
+      const add = (invoice: string, date: string, truck: string, name: string, khung: string) => {
+        const row = new Array(FACTORY_HEADERS.length).fill('');
+        row[0] = '2000000007';
+        row[1] = invoice;
+        row[2] = date;
+        row[3] = truck;
+        row[5] = name;
+        row[6] = name;
+        row[7] = khung;
+        row[16] = 1000;
+        row[22] = 1;
+        row[29] = 'CALOFIC HP';
+        mcc.addRow(row);
+      };
+      add('HD-BAC', '2026-07-02', '51C 20000', 'Khach Bac', '>8-16 tấn');
+      add('HD-DONG', '2026-07-01', '51C 10000', 'Khach Dong', '>8-16 tấn');
+      add('HD-AN', '2026-07-01', '51C 10000', 'Khach An', '>8-16 tấn');
+      add('HD-SMALL', '2026-07-01', '51C 30000', 'Khach Small', '≤2.5 tấn');
+      const ndfc = wb.addWorksheet('NDFC');
+      ndfc.addRow(FACTORY_HEADERS);
+
+      const res = await processNdMccWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+      const outWb = new ExcelJS.Workbook();
+      await outWb.xlsx.load(res.buffer as any);
+      const mccClv = outWb.getWorksheet('MCC-clv')!;
+      expect(mccClv.getRow(3).getCell(2).value).toBe('HD-DONG');
+      expect(mccClv.getRow(4).getCell(2).value).toBe('HD-AN');
+      expect(mccClv.getRow(5).getCell(3).value).toBe('Tổng cộng');
+      expect(mccClv.getRow(6).getCell(2).value).toBe('HD-BAC');
+      expect(mccClv.getRow(4).getCell(17).value).toBe(100);
+
+      const mccGoc = outWb.getWorksheet('MCC (goc)')!;
+      expect(mccGoc.getRow(3).getCell(2).value).toBe('HD-DONG');
+      expect(mccGoc.getRow(4).getCell(2).value).toBe('HD-AN');
+    } finally {
+      initCache.mockRestore();
+      lookupCustomer.mockRestore();
+      lookupRate.mockRestore();
+      lookupFees.mockRestore();
+    }
+  });
 });
 
 describe('bangKeThoService.processNdMcc', () => {
@@ -833,7 +906,14 @@ describe('bangKeThoService.processNdMcc', () => {
     // Invoice HD01 in MCC-clv (Row 3)
     const sumR3 = mccClv.getRow(3);
     expect(sumR3.getCell(2).value).toBe('HD01');
-    expect((sumR3.getCell(15).value as any)?.formula).toBe('AB3');
+    expect(mccClv.getRow(2).getCell(20).value).toBe('ĐƠN GIÁ TỔNG\n(Đồng)');
+    expect(mccClv.getRow(2).getCell(21).value).toBe('Thành tiền\ncheck\n(Đồng)');
+    expect(mccClv.getRow(2).getCell(22).value).toBe('Thành tiền\nhóa đơn\n(Đồng)');
+    expect((sumR3.getCell(15).value as any)?.formula).toBe('AC3');
+    expect((sumR3.getCell(20).value as any)?.formula).toBe('SUM(P3:S3)');
+    expect((sumR3.getCell(21).value as any)?.formula).toBe('ROUND(N3*T3,0)');
+    expect((sumR3.getCell(22).value as any)?.formula).toBe('ROUND(N3*P3,0)');
+    expect(sumR3.getCell(26).value).toBe('');
     expect((sumR3.getCell(28).value as any)?.formula).toBe('SUBTOTAL(9,AC3:AH3)');
     expect(sumR3.getCell(29).value).toBe(8.0); // CLF
     expect(sumR3.getCell(31).value).toBe(3.5); // MCC
@@ -842,6 +922,16 @@ describe('bangKeThoService.processNdMcc', () => {
     const sumR4 = mccClv.getRow(4);
     expect(sumR4.getCell(2).value).toBe('HD02');
     expect(sumR4.getCell(15).value).toBe('');
+    expect(sumR4.getCell(16).value).toBe('');
+    expect(sumR4.getCell(20).value).toBe('');
+    expect(sumR4.getCell(21).value).toBe('');
+    expect(sumR4.getCell(22).value).toBe('');
+    expect((mccClv.getRow(5).getCell(21).value as any)?.formula).toBe('SUM(U3:U4)');
+    expect((mccClv.getRow(5).getCell(22).value as any)?.formula).toBe('SUM(V3:V4)');
+    expect(mccClv.getRow(5).getCell(20).value).toBeNull();
+    expect((mccClv.getRow(6).getCell(21).value as any)?.formula).toBe('SUM(U3:U5)/2');
+    expect((mccClv.getRow(6).getCell(22).value as any)?.formula).toBe('SUM(V3:V5)/2');
+    expect(outWb.getWorksheet('MCC (uni)')!.getRow(2).getCell(20).value).toBe('ĐƠN GIÁ TỔNG\n(Đồng)');
     expect(sumR4.getCell(28).value).toBe('');
     expect(sumR4.getCell(29).value).toBe('');
     expect(sumR4.getCell(31).value).toBe('');
@@ -1053,7 +1143,13 @@ describe('bangKeThoService.processNdMcc', () => {
     // Row 14: TỔNG CỘNG B (no intermediate truck total row, direct SUM)
     expect(mccClv.getRow(14).getCell(5).value).toBe('TỔNG CỘNG B');
     expect((mccClv.getRow(14).getCell(13).value as any)?.formula).toBe('SUM(M13:M13)');
-    expect((mccClv.getRow(14).getCell(20).value as any)?.formula).toBe('SUM(T13:T13)');
+    expect((mccClv.getRow(13).getCell(15).value as any)?.formula).toBe('AC13');
+    expect((mccClv.getRow(13).getCell(20).value as any)?.formula).toBe('SUM(P13:S13)');
+    expect((mccClv.getRow(13).getCell(21).value as any)?.formula).toBe('ROUND(T13/O13*N13,0)');
+    expect((mccClv.getRow(13).getCell(22).value as any)?.formula).toBe('ROUND(SUM(P13:S13)/O13*N13,0)');
+    expect(mccClv.getRow(14).getCell(20).value).toBeNull();
+    expect((mccClv.getRow(14).getCell(21).value as any)?.formula).toBe('SUM(U13:U13)');
+    expect((mccClv.getRow(14).getCell(22).value as any)?.formula).toBe('SUM(V13:V13)');
 
     // Also verify MCC (goc) has the same two-table layout
     const mccGoc = outWb.getWorksheet('MCC (goc)')!;

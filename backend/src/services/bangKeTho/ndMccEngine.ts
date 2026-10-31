@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { bangKeThoPricingLookup, resolveTargetBook } from './pricingLookup';
+import { readableInvoiceDateIso, sortByTrip, type TripSortFields } from './tripSort';
 
 export interface NdMccStats {
   mcc_rows: number;
@@ -488,7 +489,7 @@ export async function processNdMccWorkbook(
   const mccTtRows = mccRows.filter((r) => (r.slot || '').toUpperCase().includes('UNI 1') || (r.slot || '').toUpperCase() === 'TT');
 
   buildGocSheet(safeAddSheet('MCC (goc)'), mccRows);
-  buildSummarySheet(safeAddSheet('MCC-clv'), mccClvRows);
+  buildSummarySheet(safeAddSheet('MCC-clv'), mccClvRows, { clvMoneyFormulas: true });
   buildSummarySheet(safeAddSheet('MCC (uni)'), mccUniRows);
   buildSummarySheet(safeAddSheet('MCC (tt)'), mccTtRows, { commaActualDest: true });
 
@@ -497,7 +498,7 @@ export async function processNdMccWorkbook(
   const ndfcTtRows = ndfcRows.filter((r) => (r.slot || '').toUpperCase().includes('UNI 1') || (r.slot || '').toUpperCase() === 'TT');
 
   buildGocSheet(safeAddSheet('NDFC (goc)'), ndfcRows);
-  buildSummarySheet(safeAddSheet('NDFC-clv'), ndfcClvRows);
+  buildSummarySheet(safeAddSheet('NDFC-clv'), ndfcClvRows, { clvMoneyFormulas: true });
   buildSummarySheet(safeAddSheet('NDFC (uni)'), ndfcUniRows);
   buildSummarySheet(safeAddSheet('NDFC (tt)'), ndfcTtRows, {
     commaActualDest: true,
@@ -568,9 +569,26 @@ function setGocColWidths(ws: ExcelJS.Worksheet): void {
   });
 }
 
+function ndMccTripFields(row: ProcessedRow): TripSortFields {
+  return {
+    actualDest: row.actualDest,
+    feeBocXep: row.feeBocXep,
+    truckNo: row.truckNo,
+    dealer: row.dealer,
+    tripDateIso: readableInvoiceDateIso(row.invoiceDate),
+    invoiceNo: row.invoiceNo,
+  };
+}
+
 function buildGocSheet(ws: ExcelJS.Worksheet, rows: ProcessedRow[]): void {
-  const rowsA = rows.filter((r) => (r.khungGia || '').trim() !== '≤2.5 tấn');
-  const rowsB = rows.filter((r) => (r.khungGia || '').trim() === '≤2.5 tấn');
+  const rowsA = sortByTrip(
+    rows.filter((r) => (r.khungGia || '').trim() !== '≤2.5 tấn'),
+    ndMccTripFields,
+  );
+  const rowsB = sortByTrip(
+    rows.filter((r) => (r.khungGia || '').trim() === '≤2.5 tấn'),
+    ndMccTripFields,
+  );
 
   const hasA = rowsA.length > 0;
   const hasB = rowsB.length > 0;
@@ -714,7 +732,7 @@ function buildGocSheet(ws: ExcelJS.Worksheet, rows: ProcessedRow[]): void {
     let currentTrip: ProcessedRow[] = [];
     let currentTripKey = '';
     for (const r of rowsA) {
-      const tKey = `${r.truckNo.trim()}___${r.invoiceDateIso}`;
+      const tKey = tripKeyOf(r);
       if (tKey !== currentTripKey) {
         if (currentTrip.length > 0) tripsA.push(currentTrip);
         currentTrip = [r];
@@ -813,7 +831,7 @@ const SUMMARY_HEADERS = [
   'Tên khách hàng', 'Địa chỉ giao hàng', 'Khung giá', 'Đơn vị tính',
   'Trọng lượng (Tấn/Hóa đơn)', 'Trọng lượng (Tấn/Chuyến)', 'Tổng trọng lượng chuyến',
   'Đơn giá vận chuyển (Đồng)', 'Phí bốc xếp (Đồng)', 'Phí chuyển tải (Đồng)', 'Phí ghép điểm (Đồng)',
-  'Thành tiền check (Đồng)', 'Thành tiền hóa đơn (Đồng)', '', '',
+  'ĐƠN GIÁ TỔNG\n(Đồng)', 'Thành tiền\ncheck\n(Đồng)', 'Thành tiền\nhóa đơn\n(Đồng)', '',
   'SITE', 'KHU VỰC', 'Số dòng trên HĐ', 'Điều chỉnh Hóa đơn', '5 nhà',
   'CLF', 'VFM', 'MCC', 'CLV', 'NDFC', 'GẠO',
   'Tài xế', 'Thông tin bổ sung', 'Slot'
@@ -821,7 +839,7 @@ const SUMMARY_HEADERS = [
 
 function addSummaryHeaderRow(ws: ExcelJS.Worksheet): ExcelJS.Row {
   const headerRow = ws.addRow(SUMMARY_HEADERS);
-  headerRow.height = 28;
+  headerRow.height = 48;
   headerRow.eachCell((cell) => {
     cell.font = { bold: true, size: 10 };
     cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
@@ -852,10 +870,32 @@ function setSummaryColWidths(ws: ExcelJS.Worksheet): void {
 interface SummarySheetOptions {
   commaActualDest?: boolean;
   smallTruckInvoiceFormula?: boolean;
+  /** MCC-clv and NDFC-clv: rate in T, money in U/V, trip weight from CLF. */
+  clvMoneyFormulas?: boolean;
+}
+
+function writeSummaryAmountTotals(
+  row: ExcelJS.Row,
+  startRow: number,
+  endRow: number,
+  divideByTwo: boolean,
+  clvMoney: boolean,
+): void {
+  const half = divideByTwo ? '/2' : '';
+  if (!clvMoney) {
+    row.getCell(20).value = { formula: `SUM(T${startRow}:T${endRow})${half}` };
+    row.getCell(20).numFmt = '#,##0';
+  }
+  row.getCell(21).value = { formula: `SUM(U${startRow}:U${endRow})${half}` };
+  row.getCell(21).numFmt = '#,##0';
+  if (clvMoney) {
+    row.getCell(22).value = { formula: `SUM(V${startRow}:V${endRow})${half}` };
+    row.getCell(22).numFmt = '#,##0';
+  }
 }
 
 function tripKeyOf(row: ProcessedRow): string {
-  return `${row.truckNo.trim()}___${row.invoiceDateIso}`;
+  return `${row.truckNo.trim()}___${readableInvoiceDateIso(row.invoiceDate)}`;
 }
 
 /** Direct-delivery sheets show province and ward separated by a comma. */
@@ -869,8 +909,14 @@ function buildSummarySheet(
   rows: ProcessedRow[],
   options: SummarySheetOptions = {},
 ): void {
-  const rowsA = rows.filter((r) => (r.khungGia || '').trim() !== '≤2.5 tấn');
-  const rowsB = rows.filter((r) => (r.khungGia || '').trim() === '≤2.5 tấn');
+  const rowsA = sortByTrip(
+    rows.filter((r) => (r.khungGia || '').trim() !== '≤2.5 tấn'),
+    ndMccTripFields,
+  );
+  const rowsB = sortByTrip(
+    rows.filter((r) => (r.khungGia || '').trim() === '≤2.5 tấn'),
+    ndMccTripFields,
+  );
 
   const hasA = rowsA.length > 0;
   const hasB = rowsB.length > 0;
@@ -885,7 +931,7 @@ function buildSummarySheet(
   // Calculate trip weight map across all rows
   const tripSumMap = new Map<string, number>();
   for (const r of rows) {
-    const tripKey = `${r.truckNo.trim()}___${r.invoiceDateIso}`;
+    const tripKey = tripKeyOf(r);
     tripSumMap.set(tripKey, (tripSumMap.get(tripKey) || 0) + r.roundMt);
   }
 
@@ -895,6 +941,7 @@ function buildSummarySheet(
     invoiceNo: string,
     invRows: ProcessedRow[],
     useSmallTruckFormula: boolean,
+    le25: boolean,
   ) => {
     const rowIdx = ws.rowCount + 1;
     const first = invRows[0];
@@ -919,9 +966,35 @@ function buildSummarySheet(
     const formulaHoaDon = useSmallTruckFormula
       ? { formula: `F${rowIdx}&" "&K${rowIdx}&" ("&TEXT(C${rowIdx},"dd/mm")&", "&D${rowIdx}&")"` }
       : { formula: `F${rowIdx}&", ("&K${rowIdx}&"), xe "&D${rowIdx}` };
-    const formulaTongChuyen = showHouseTotals ? { formula: `AB${rowIdx}` } : '';
-    const formulaThanhTienCheck = { formula: `ROUND(N${rowIdx}*SUM(P${rowIdx}:R${rowIdx}),0)` };
-    const formulaThanhTienHd = { formula: `ROUND(N${rowIdx}*P${rowIdx},0)` };
+    const clvMoney = options.clvMoneyFormulas === true;
+    const hasTripTons = tripWeight > 0;
+    const writeClvMoney = hasTripTons && (!le25 || showHouseTotals);
+    const formulaTongChuyen = showHouseTotals
+      ? { formula: clvMoney ? `AC${rowIdx}` : `AB${rowIdx}` }
+      : '';
+    const formulaDonGiaTong = !isFirstInTrip
+      ? ''
+      : clvMoney
+        ? { formula: `SUM(P${rowIdx}:S${rowIdx})` }
+        : { formula: `ROUND(N${rowIdx}*SUM(P${rowIdx}:R${rowIdx}),0)` };
+    const formulaThanhTienCheck = !clvMoney
+      ? { formula: `ROUND(N${rowIdx}*P${rowIdx},0)` }
+      : writeClvMoney
+        ? {
+            formula: le25
+              ? `ROUND(T${rowIdx}/O${rowIdx}*N${rowIdx},0)`
+              : `ROUND(N${rowIdx}*T${rowIdx},0)`,
+          }
+        : '';
+    const formulaThanhTienHd = !clvMoney
+      ? ''
+      : writeClvMoney
+        ? {
+            formula: le25
+              ? `ROUND(SUM(P${rowIdx}:S${rowIdx})/O${rowIdx}*N${rowIdx},0)`
+              : `ROUND(N${rowIdx}*P${rowIdx},0)`,
+          }
+        : '';
     const formula5Nha = showHouseTotals ? { formula: `SUBTOTAL(9,AC${rowIdx}:AH${rowIdx})` } : '';
 
     const displayKhungGia = first.khungGia;
@@ -942,17 +1015,17 @@ function buildSummarySheet(
       totalHdWeight,                // M (13)
       tripWeight,                   // N (14)
       formulaTongChuyen,            // O (15)
-      first.transportRate ?? '',    // P (16)
+      isFirstInTrip ? (first.transportRate ?? '') : '', // P (16)
       first.feeBocXep ?? '',        // Q (17)
       first.feeChuyenTai ?? '',     // R (18)
       first.feeGhepDiem ?? '',      // S (19)
-      formulaThanhTienCheck,        // T (20)
-      formulaThanhTienHd,           // U (21)
-      '',                           // V (22)
+      formulaDonGiaTong,            // T (20)
+      formulaThanhTienCheck,        // U (21)
+      formulaThanhTienHd,           // V (22)
       '',                           // W (23)
       first.site,                   // X (24)
       first.khuVuc,                 // Y (25)
-      invRows.length,               // Z (26)
+      '',                           // Z (26) Số dòng trên HĐ
       '',                           // AA (27)
       formula5Nha,                  // AB (28)
       clfVal,                       // AC (29)
@@ -978,6 +1051,7 @@ function buildSummarySheet(
     row.getCell(19).numFmt = '#,##0';     // S
     row.getCell(20).numFmt = '#,##0';     // T
     row.getCell(21).numFmt = '#,##0';     // U
+    row.getCell(22).numFmt = '#,##0';     // V
     row.getCell(28).numFmt = '#,##0.000'; // AB
     row.getCell(29).numFmt = '#,##0.000'; // AC
     row.getCell(30).numFmt = '#,##0.000'; // AD
@@ -1021,7 +1095,7 @@ function buildSummarySheet(
     const tripsA = new Map<string, Array<{ invoiceNo: string; invRows: ProcessedRow[] }>>();
     for (const [invoiceNo, invRows] of byInvoiceA.entries()) {
       const first = invRows[0];
-      const tripKey = `${first.truckNo.trim()}___${first.invoiceDateIso}`;
+      const tripKey = tripKeyOf(first);
       const list = tripsA.get(tripKey) || [];
       list.push({ invoiceNo, invRows });
       tripsA.set(tripKey, list);
@@ -1030,7 +1104,7 @@ function buildSummarySheet(
     for (const invList of tripsA.values()) {
       const tripStartRow = ws.rowCount + 1;
       for (const { invoiceNo, invRows } of invList) {
-        renderSummaryInvoiceRow(invoiceNo, invRows, false);
+        renderSummaryInvoiceRow(invoiceNo, invRows, false, false);
       }
       const tripEndRow = ws.rowCount;
 
@@ -1042,13 +1116,10 @@ function buildSummarySheet(
       tripTotalRow.getCell(5).value = { formula: `H${tripEndRow}` };
       tripTotalRow.getCell(13).value = { formula: `SUM(M${tripStartRow}:M${tripEndRow})` };
       tripTotalRow.getCell(14).value = { formula: `SUM(N${tripStartRow}:N${tripEndRow})` };
-      tripTotalRow.getCell(20).value = { formula: `SUM(T${tripStartRow}:T${tripEndRow})` };
-      tripTotalRow.getCell(21).value = { formula: `SUM(U${tripStartRow}:U${tripEndRow})` };
+      writeSummaryAmountTotals(tripTotalRow, tripStartRow, tripEndRow, false, options.clvMoneyFormulas === true);
 
       tripTotalRow.getCell(13).numFmt = '#,##0.000';
       tripTotalRow.getCell(14).numFmt = '#,##0.000';
-      tripTotalRow.getCell(20).numFmt = '#,##0';
-      tripTotalRow.getCell(21).numFmt = '#,##0';
     }
 
     const tableAEndRow = ws.rowCount;
@@ -1058,13 +1129,10 @@ function buildSummarySheet(
     totalRowA.getCell(5).value = 'TỔNG CỘNG A';
     totalRowA.getCell(13).value = { formula: `SUM(M${tableAStartRow}:M${tableAEndRow})/2` };
     totalRowA.getCell(14).value = { formula: `SUM(N${tableAStartRow}:N${tableAEndRow})/2` };
-    totalRowA.getCell(20).value = { formula: `SUM(T${tableAStartRow}:T${tableAEndRow})/2` };
-    totalRowA.getCell(21).value = { formula: `SUM(U${tableAStartRow}:U${tableAEndRow})/2` };
+    writeSummaryAmountTotals(totalRowA, tableAStartRow, tableAEndRow, true, options.clvMoneyFormulas === true);
 
     totalRowA.getCell(13).numFmt = '#,##0.000';
     totalRowA.getCell(14).numFmt = '#,##0.000';
-    totalRowA.getCell(20).numFmt = '#,##0';
-    totalRowA.getCell(21).numFmt = '#,##0';
   }
 
   // Gap between tables if both exist
@@ -1091,7 +1159,7 @@ function buildSummarySheet(
     }
 
     for (const [invoiceNo, invRows] of byInvoiceB.entries()) {
-      renderSummaryInvoiceRow(invoiceNo, invRows, options.smallTruckInvoiceFormula === true);
+      renderSummaryInvoiceRow(invoiceNo, invRows, options.smallTruckInvoiceFormula === true, true);
     }
     const tableBEndRow = ws.rowCount;
 
@@ -1101,8 +1169,7 @@ function buildSummarySheet(
     totalRowB.getCell(5).value = 'TỔNG CỘNG B';
     totalRowB.getCell(13).value = { formula: `SUM(M${tableBStartRow}:M${tableBEndRow})` };
     totalRowB.getCell(14).value = { formula: `SUM(N${tableBStartRow}:N${tableBEndRow})` };
-    totalRowB.getCell(20).value = { formula: `SUM(T${tableBStartRow}:T${tableBEndRow})` };
-    totalRowB.getCell(21).value = { formula: `SUM(U${tableBStartRow}:U${tableBEndRow})` };
+    writeSummaryAmountTotals(totalRowB, tableBStartRow, tableBEndRow, false, options.clvMoneyFormulas === true);
 
     totalRowB.getCell(13).numFmt = '#,##0.000';
     totalRowB.getCell(14).numFmt = '#,##0.000';

@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { bangKeThoPricingLookup, resolveClfBook } from './pricingLookup';
+import { sortByTrip, type TripSortFields } from './tripSort';
 
 export interface ClfStats {
   sthi_rows: number;
@@ -695,6 +696,17 @@ function writeCover(
   }
 }
 
+function clfTripFields(line: ClfLine): TripSortFields {
+  return {
+    actualDest: line.actualDest,
+    feeBocXep: line.feeBocXep,
+    truckNo: line.truckNo,
+    dealer: line.dealer,
+    tripDateIso: line.invoiceDateIso,
+    invoiceNo: line.invoiceNo,
+  };
+}
+
 function uniqueInvoices(lines: ClfLine[]): number {
   return new Set(lines.map((line) => `${line.invoiceNo}__${line.invoiceDateIso}`)).size;
 }
@@ -716,22 +728,26 @@ export async function processClfWorkbook(inputBuffer: Buffer): Promise<ProcessCl
   const all = [...sthi, ...tinh, ...npp, ...uni];
   await enrichLines(all);
 
-  const nppManual = npp.filter((line) => isManualInvoice(line.invoiceNo));
-  const nppNumbered = npp.filter((line) => !isManualInvoice(line.invoiceNo));
+  const sthiSorted = sortByTrip(sthi, clfTripFields);
+  const tinhSorted = sortByTrip(tinh, clfTripFields);
+  const uniSorted = sortByTrip(uni, clfTripFields);
+  const nppSorted = sortByTrip(npp, clfTripFields);
+  const nppManual = sortByTrip(npp.filter((line) => isManualInvoice(line.invoiceNo)), clfTripFields);
+  const nppNumbered = sortByTrip(npp.filter((line) => !isManualInvoice(line.invoiceNo)), clfTripFields);
 
   const removeNames = workbook.worksheets
     .filter((ws) => !KEEP_SHEETS.has(ws.name.trim().toLowerCase()))
     .map((ws) => ws.name);
   for (const sheetName of removeNames) workbook.removeWorksheet(sheetName);
 
-  writeRichLine(workbook, 'STHI', sthi, 'space', 'divide', true);
-  writeCover(workbook, 'STHI (2)', sthi, 'calofic', false, 'divide');
-  writeRichLine(workbook, 'TINH', tinh, 'space', 'multiply', false);
-  writeCover(workbook, 'TINH (2)', tinh, 'calofic', true, 'multiply');
-  writeNppLine(workbook, npp);
-  writeRichLine(workbook, 'STHI (uni)', uni, 'xe', 'divide', false);
-  writeCover(workbook, 'STHI (uni) (2)', uni, 'clv', false, 'divide');
-  writeRichLine(workbook, 'NPP1', npp, 'space', 'multiply', false);
+  writeRichLine(workbook, 'STHI', sthiSorted, 'space', 'divide', true);
+  writeCover(workbook, 'STHI (2)', sthiSorted, 'calofic', false, 'divide');
+  writeRichLine(workbook, 'TINH', tinhSorted, 'space', 'multiply', false);
+  writeCover(workbook, 'TINH (2)', tinhSorted, 'calofic', true, 'multiply');
+  writeNppLine(workbook, nppSorted);
+  writeRichLine(workbook, 'STHI (uni)', uniSorted, 'xe', 'divide', false);
+  writeCover(workbook, 'STHI (uni) (2)', uniSorted, 'clv', false, 'divide');
+  writeRichLine(workbook, 'NPP1', nppSorted, 'space', 'multiply', false);
   writeCover(workbook, 'NPP1 (2)', nppNumbered, 'calofic', true, 'multiply');
   writeCover(workbook, 'tn-aav-pa', nppManual, 'calofic', true, 'multiply');
 

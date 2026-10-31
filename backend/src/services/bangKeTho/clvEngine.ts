@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { bangKeThoPricingLookup, resolveClvBook } from './pricingLookup';
+import { sortByTrip, type TripSortFields } from './tripSort';
 
 export interface ClvStats {
   tan_rows: number;
@@ -609,6 +610,17 @@ function writeCoverSheet(
   }
 }
 
+function clvTripFields(line: ClvLine): TripSortFields {
+  return {
+    actualDest: line.actualDest,
+    feeBocXep: line.feeBocXep,
+    truckNo: line.truckNo,
+    dealer: line.dealer,
+    tripDateIso: line.invoiceDateIso,
+    invoiceNo: line.invoiceNo,
+  };
+}
+
 function uniqueInvoices(lines: ClvLine[]): number {
   return new Set(lines.map((line) => `${line.invoiceNo}__${line.invoiceDateIso}`)).size;
 }
@@ -622,12 +634,18 @@ export async function processClvWorkbook(inputBuffer: Buffer): Promise<ProcessCl
   const lines = readClvLines(source);
   await enrichLines(lines);
 
-  const tanLines = lines.filter((line) => !line.isLe25);
-  const chuyenLines = lines.filter((line) => line.isLe25);
-  const coverTan = tanLines.filter((line) => normSlot(line.slot) !== '');
-  const coverTn = tanLines.filter((line) => normSlot(line.slot) === '');
-  const coverChuyen = chuyenLines.filter((line) => normSlot(line.slot) === 'GST01_CLV HP');
-  const coverUni = chuyenLines.filter((line) => normSlot(line.slot) === 'GST01_VINH TUONG');
+  const tanLines = sortByTrip(lines.filter((line) => !line.isLe25), clvTripFields);
+  const chuyenLines = sortByTrip(lines.filter((line) => line.isLe25), clvTripFields);
+  const coverTan = sortByTrip(tanLines.filter((line) => normSlot(line.slot) !== ''), clvTripFields);
+  const coverTn = sortByTrip(tanLines.filter((line) => normSlot(line.slot) === ''), clvTripFields);
+  const coverChuyen = sortByTrip(
+    chuyenLines.filter((line) => normSlot(line.slot) === 'GST01_CLV HP'),
+    clvTripFields,
+  );
+  const coverUni = sortByTrip(
+    chuyenLines.filter((line) => normSlot(line.slot) === 'GST01_VINH TUONG'),
+    clvTripFields,
+  );
 
   const removeNames = workbook.worksheets
     .filter((ws) => !KEEP_SHEETS.has(ws.name.trim().toLowerCase()))

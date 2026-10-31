@@ -775,6 +775,9 @@ frontend/src/components/accounting-data/InvoiceNumbersPopup.tsx
   - **Khoảng cách:** 6 dòng trống giữa Bảng A và Bảng B.
   - **Bảng B (`≤2.5 tấn`):** Lặp lại dòng Header, danh sách hóa đơn liên tục và kết thúc bằng dòng `TỔNG CỘNG B` với công thức `=SUM(...)` tính trực tiếp.
   - **Quy tắc Khung giá Pallet:** Các sub-sheet tóm tắt hiển thị text `'Pallet'` tại cột Khung giá (cột 11), cột Hóa đơn tự động sinh `(Pallet)`, đồng thời ô Khung giá được gắn Note lưu trữ khung giá gốc chi tiết ban đầu.
+- **Tiêu đề tiền trên 6 sheet con:** T là `ĐƠN GIÁ TỔNG`, U là `Thành tiền check`, V là `Thành tiền hóa đơn`. Cột `Số dòng trên HĐ` để trống. Hai sheet `(goc)` giữ tiêu đề cũ.
+- **Công thức tiền chỉ trên `MCC-clv` và `NDFC-clv`:** T = `SUM(P:S)` và đơn giá vận chuyển (P) chỉ trên dòng đầu mỗi chuyến. Hóa đơn sau của chuyến để trống T và P. O = `AC` trên dòng đang mang số nhà; dòng khác để trống. Cột 5 nhà vẫn `SUBTOTAL`. Bảng A: U = `ROUND(N*T,0)`, V = `ROUND(N*P,0)` khi N > 0. Bảng B: U = `ROUND(T/O*N,0)`, V = `ROUND(SUM(P:S)/O*N,0)` khi N > 0 và O không trống. N = 0 hoặc O trống thì U và V trống. O = 0 mà N > 0 vẫn ghi công thức chia. Dòng tổng của hai sheet này bỏ cộng T, cộng U và V; `TỔNG CỘNG A` vẫn chia 2.
+- **Bốn sheet uni/tt:** Giữ công thức cũ, cũng chỉ trên dòng đầu mỗi chuyến: T = `ROUND(N*SUM(P:R),0)`, P là đơn giá vận chuyển. Hóa đơn sau để trống T và P. U = `ROUND(N*P,0)`, V trống. Dòng tổng vẫn cộng T và U.
 
 **Lookup Rules:**
 - Khách hàng: Tra cứu `customers` theo cặp `(ten_khach_hang, dia_chi_giao_hang)` lấy `diem_tra_hang` (Đại lý), `tuyen_phuong` (Điểm giao hàng thực tế), `diem_giao_hang_tinh_phi` (Điểm tính phí). Sử dụng tiện ích `addressMatcher`:

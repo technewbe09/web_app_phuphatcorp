@@ -172,6 +172,38 @@ describe('processClfWorkbook', () => {
     expect(row.getCell(13).note).toBe('Địa chỉ khớp DB');
   });
 
+  it('sorts STHI trips by actual destination', async () => {
+    jest.spyOn(bangKeThoPricingLookup, 'lookupCustomer').mockImplementation(async (params) => ({
+      diem_tra_hang: 'Đại lý',
+      tuyen_phuong: params.tenKhachHang === 'An' ? 'An Giang' : 'Zeta',
+      diem_giao_hang_tinh_phi: 'X',
+      customer_id: 1,
+      is_partial_match: false,
+      matched_address: '',
+    }));
+    const wb = new ExcelJS.Workbook();
+    const add = (name: string, rows: unknown[][]) => {
+      const ws = wb.addWorksheet(name);
+      ws.addRow(['meta']);
+      ws.addRow(HEADERS);
+      for (const row of rows) ws.addRow(row);
+    };
+    add('STHI', [
+      line({ 1: 'Z1', 3: '85H 01932', 5: 'Zeta' }),
+      line({ 1: 'A1', 3: '47H 02023', 5: 'An' }),
+    ]);
+    add('TINH', [line({ 1: 'T1', 7: '>8-16 tấn' })]);
+    add('NPP', [line({ 1: 'N1', 7: '>16-23 tấn' })]);
+    add('STHI (uni)', [line({ 1: 'U1' })]);
+
+    const { buffer } = await processClfWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+    const out = new ExcelJS.Workbook();
+    await out.xlsx.load(buffer as any);
+    const sthi = out.getWorksheet('STHI')!;
+    expect(sthi.getRow(3).getCell(3).value).toBe('A1');
+    expect(sthi.getRow(4).getCell(3).value).toBe('Z1');
+  });
+
   it('writes UNI-CLF with the CLV contract cover and splits NPP invoices', async () => {
     const { buffer } = await processClfWorkbook(await workbookBuffer());
     const out = new ExcelJS.Workbook();

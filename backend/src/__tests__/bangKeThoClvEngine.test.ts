@@ -227,6 +227,29 @@ describe('processClvWorkbook', () => {
     expect(cell.fill).toMatchObject({ fgColor: { argb: 'FFFFEB9C' } });
     expect(cell.note).toBe('Địa chỉ khớp DB');
   });
+
+  it('sorts clv tấn trips by actual destination', async () => {
+    jest.spyOn(bangKeThoPricingLookup, 'lookupCustomer').mockImplementation(async (params) => ({
+      diem_tra_hang: 'Đại lý',
+      tuyen_phuong: params.tenKhachHang === 'An' ? 'An Giang' : 'Zeta',
+      diem_giao_hang_tinh_phi: 'X',
+      customer_id: 1,
+      is_partial_match: false,
+      matched_address: '',
+    }));
+    const wb = new ExcelJS.Workbook();
+    const clv = wb.addWorksheet('CLV');
+    clv.addRow([]);
+    clv.addRow(HEADERS);
+    clv.addRow(line({ 1: 'Z1', 3: '85H 01932', 5: 'Zeta' }));
+    clv.addRow(line({ 1: 'A1', 3: '47H 02023', 5: 'An' }));
+    const { buffer } = await processClvWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+    const out = new ExcelJS.Workbook();
+    await out.xlsx.load(buffer as any);
+    const tan = out.getWorksheet('clv tấn')!;
+    expect(tan.getRow(3).getCell(3).value).toBe('A1');
+    expect(tan.getRow(4).getCell(3).value).toBe('Z1');
+  });
 });
 
 describe('bangKeThoService.processClv', () => {
