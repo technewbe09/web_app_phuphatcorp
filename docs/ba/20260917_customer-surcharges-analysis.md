@@ -11,7 +11,7 @@
 
 ## 1. Mô tả yêu cầu
 
-Kế toán cần một biểu phí theo khách, tách khỏi giá cước tuyến. Cùng một đại lý có thể có đơn giá khác nhau theo vùng và khung xe, và một cửa hàng có thể lệch khỏi mức mặc định của đại lý.
+Kế toán cần một biểu phí theo khách, tách khỏi giá cước tuyến. Cùng một đại lý có thể có đơn giá khác nhau theo vùng và khung giá, và một cửa hàng có thể lệch khỏi mức mặc định của đại lý.
 
 Ví dụ Bách Hóa Xanh: bốc xếp nội thành, xe ≤2.5 tấn là 200.000đ/tấn. Đi tỉnh là 120.000đ/tấn. Phụ phí giao hàng đi tỉnh là 270.000đ/chuyến. Cửa hàng G16/108A có thể có dòng riêng.
 
@@ -26,9 +26,9 @@ Phiên bản này chỉ quản lý biểu phí và tra cứu. Chưa cộng tiề
 - Trang riêng **Phụ phí giao hàng** trong accordion Quản lý giá cước vận tải.
 - Ba loại phí: bốc xếp, phụ phí giao hàng, chuyển tải.
 - Rule mặc định theo tên khách, override theo một điểm trả.
-- Điều kiện vùng và khung xe. Ô trống = mọi giá trị.
+- Điều kiện vùng và khung giá. Ô trống = mọi giá trị.
 - Hiệu lực theo ngày. Sửa giá là đóng dòng cũ, mở dòng mới.
-- API tra cứu: tên + địa chỉ, vùng, khung xe, ngày. Trả cả ba phí và, khi khớp đúng một điểm, điểm trả hàng, tuyến-phường, điểm giao hàng tính phí.
+- API tra cứu: tên + địa chỉ, vùng, khung giá, ngày. Trả cả ba phí và, khi khớp đúng một điểm, điểm trả hàng, tuyến-phường, điểm giao hàng tính phí.
 - Bỏ checkbox và cột “Bốc xếp” trên màn khách hàng. Import Excel khách không còn ghi cờ này.
 - Link từ danh sách khách sang trang này, lọc theo tên.
 - Một lần tạo áp cùng một bộ số cho nhiều tên khách (giá đại lý).
@@ -68,10 +68,10 @@ Phiên bản này chỉ quản lý biểu phí và tra cứu. Chưa cộng tiề
 | A9 | Số nguyên đồng, từ 0 trở lên. 0 là giá thật. Không có rule là `rate: null`, `reason: NO_RULE`. |
 | A10 | Một combo đang mở chỉ một dòng (`end_date` null). Sửa giá: `start_date` mới sau `start_date` dòng đang mở. BE đóng dòng cũ vào ngày hôm trước. Khoảng trống do ngừng rồi tạo lại thì lookup `NO_RULE` ở khoảng đó, hoặc rơi về đại lý nếu là override đã hết hạn. |
 | A11 | Dòng đã đóng không sửa số tiền. Đổi tên khách trên master không sửa rule đại lý. Muốn theo tên mới thì đóng rule cũ, tạo rule mới. |
-| A12 | Vùng do phía gọi truyền: `noi_thanh` hoặc `tinh`. Module không suy từ `inner_city_customers` hay địa chỉ. Khung xe: `le_2_5`, `gt_8_16`, `gt_16_23`, `pallet` — cùng nghĩa với nhãn `≤2.5 tấn`, `>8-16 tấn`, `>16-23 tấn`, `Pallet` trong xử lý data giao hàng. |
+| A12 | Vùng do phía gọi truyền: `noi_thanh` hoặc `tinh`. Module không suy từ `inner_city_customers` hay địa chỉ. Khung giá: `le_2_5`, `gt_8_16`, `gt_16_23`, `pallet` — cùng nghĩa với nhãn `≤2.5 tấn`, `>8-16 tấn`, `>16-23 tấn`, `Pallet` trong xử lý data giao hàng. |
 | A13 | Khách deactive không tham gia khớp điểm. Rule override của điểm đó còn trên danh sách, lookup không dùng, rơi về đại lý nếu không còn override hiệu lực. Không chặn deactive khách. |
 | A14 | Không seed số. Chuyển tải tạo được trên form khi user có số. |
-| A15 | Tạo nhận một hoặc nhiều tên đại lý. Cùng loại phí, vùng, khung xe, số tiền, ngày bắt đầu. Mỗi tên một bản ghi `customer_id` null. |
+| A15 | Tạo nhận một hoặc nhiều tên đại lý. Cùng loại phí, vùng, khung giá, số tiền, ngày bắt đầu. Mỗi tên một bản ghi `customer_id` null. |
 | A16 | Đúng một tên thì vẫn chọn được một điểm trả. Từ hai tên trở lên không gắn điểm. Gửi `customer_id` kèm từ hai tên → 400. |
 | A17 | Một transaction. Một tên không hợp lệ thì không ghi bản ghi nào. Báo đủ tên và mã lỗi, theo thứ tự body. |
 | A18 | Xóa cứng từng bản ghi, đang mở hoặc đã ngừng. Không mở lại bản ghi cũ cùng combo. Tra cứu không còn ra số của bản ghi đã xóa. Giá điểm bị xóa mà điểm không còn bản ghi hiệu lực cùng loại thì rơi về đại lý. |
@@ -85,7 +85,7 @@ Phiên bản này chỉ quản lý biểu phí và tra cứu. Chưa cộng tiề
 
 ```mermaid
 flowchart TD
-  A[Tra cứu: tên + địa chỉ + vùng + khung xe + ngày] --> B{Địa chỉ trống?}
+  A[Tra cứu: tên + địa chỉ + vùng + khung giá + ngày] --> B{Địa chỉ trống?}
   B -->|Có| C[point = null]
   B -->|Không| D{Số điểm active khớp tên+địa chỉ}
   D -->|0| C
@@ -144,9 +144,9 @@ Khóa điểm: `customer_id` not null. `ten_khach_hang` trên dòng override là
 - **BR-CS-007:** Đổi giá chỉ trên dòng đang mở. `start_date` mới > `start_date` cũ. BE set `end_date` cũ = ngày trước `start_date` mới, insert dòng mới cùng combo, `end_date` null. Dòng đã đóng → 409 `CLOSED_RULE_IMMUTABLE`. Không cho sửa số tiền tại chỗ.
 - **BR-CS-008:** Ngừng áp dụng chỉ trên bản ghi đang mở. `end_date` do user chọn, mặc định hôm nay, phải ≥ `start_date`. Ngừng không xóa bản ghi. Xóa cứng là BR-CS-019.
 - **BR-CS-009:** Tạo dòng mới khi combo đã đóng: `start_date` > `end_date` của dòng đóng gần nhất. Nếu lớn hơn `end_date + 1` ngày, khoảng giữa là không có rule. Chồng ngày với bất kỳ dòng cùng combo → 409 `RULE_OVERLAP`.
-- **BR-CS-010:** Cùng tầng, cùng `fee_type`, khoảng ngày chồng, cấm lưu nếu hai rule cùng khớp một truy vấn với cùng số điều kiện đã điền. Trường hợp bắt buộc chặn: cùng `(zone, vehicle_class)`, hoặc một rule chỉ có vùng và một rule chỉ có khung xe. Rule cụ thể hơn (điền thêm điều kiện) được sống cùng rule tổng quát hơn. Vi phạm → 409 `RULE_AMBIGUOUS`.
+- **BR-CS-010:** Cùng tầng, cùng `fee_type`, khoảng ngày chồng, cấm lưu nếu hai rule cùng khớp một truy vấn với cùng số điều kiện đã điền. Trường hợp bắt buộc chặn: cùng `(zone, vehicle_class)`, hoặc một rule chỉ có vùng và một rule chỉ có khung giá. Rule cụ thể hơn (điền thêm điều kiện) được sống cùng rule tổng quát hơn. Vi phạm → 409 `RULE_AMBIGUOUS`.
 - **BR-CS-011:** Lookup `on_date` bắt buộc. Rule hiệu lực khi `start_date <= on_date` và (`end_date` null hoặc `end_date >= on_date`).
-- **BR-CS-012:** Sau khi chọn tầng (BR-CS-013), chỉ giữ rule khớp vùng và khung xe: giá trị null của rule khớp mọi giá trị phía gọi. Rule không null phải bằng giá trị phía gọi. Lấy nhóm có số ô không-null cao nhất. Đúng một rule → trả `rate`, `unit`, `scope`. Nhiều hơn một → `AMBIGUOUS`. Không có → `NO_RULE`.
+- **BR-CS-012:** Sau khi chọn tầng (BR-CS-013), chỉ giữ rule khớp vùng và khung giá: giá trị null của rule khớp mọi giá trị phía gọi. Rule không null phải bằng giá trị phía gọi. Lấy nhóm có số ô không-null cao nhất. Đúng một rule → trả `rate`, `unit`, `scope`. Nhiều hơn một → `AMBIGUOUS`. Không có → `NO_RULE`.
 - **BR-CS-013:** Với mỗi `fee_type`, nếu điểm đã khớp và điểm đó có ít nhất một rule hiệu lực của loại đó thì `scope` xét ở tầng điểm, không xét đại lý. Ngược lại xét rule đại lý khớp `lower(trim(tên gửi lên))` và `customer_id` null. Điểm có rule tỉnh đang mở không làm lookup nội thành rơi về giá đại lý.
 - **BR-CS-014:** Khớp điểm chỉ trên khách `status = active`. Địa chỉ sau trim là chuỗi rỗng → không khớp điểm. So sánh tên và địa chỉ: trim, lower, không suy diễn gần đúng.
 - **BR-CS-015:** Response luôn có đủ ba loại phí. Không nhân `amount` với tấn. Không trả `customer_id`, `tuyen_cu`. `scope` là `diem` hoặc `dai_ly` khi có rate. Không có rate thì `scope` null.
@@ -220,7 +220,7 @@ Khóa điểm: `customer_id` not null. `ten_khach_hang` trên dòng override là
 - [ ] Override cửa hàng: lookup đúng địa chỉ lấy giá cửa hàng. Lookup cửa hàng khác cùng tên lấy giá đại lý.
 - [ ] Điểm không có địa chỉ: không tạo được override.
 - [ ] Gõ tên không có trong khách active: 400.
-- [ ] Hai rule cùng tầng, một chỉ vùng và một chỉ khung xe, ngày chồng: 409.
+- [ ] Hai rule cùng tầng, một chỉ vùng và một chỉ khung giá, ngày chồng: 409.
 - [ ] Đổi giá không sửa dòng cũ. Tra cứu ngày trước ngày mới vẫn ra số cũ.
 - [ ] Khoảng trống sau khi ngừng: `NO_RULE`. Override hết hạn: rơi về đại lý, không bị chặn bởi dòng đã đóng.
 - [ ] Hai điểm active trùng tên và địa chỉ, không gửi mã: tra cứu `AMBIGUOUS`, không chọn đại.

@@ -1197,7 +1197,7 @@
       "supplierCode": "Supplier code",
       "feeType": "Fee type",
       "zone": "Zone",
-      "vehicleClass": "Vehicle class",
+      "vehicleClass": "Price band",
       "amount": "Rate (VND)",
       "startDate": "Start date",
       "endDate": "End date",
@@ -1225,8 +1225,8 @@
       "tinh": "Province"
     },
     "vehicle": {
-      "any": "Any class",
-      "all": "All classes",
+      "any": "Any price band",
+      "all": "All price bands",
       "le_2_5": "≤2.5 tons",
       "gt_8_16": ">8-16 tons",
       "gt_16_23": ">16-23 tons",
@@ -1297,7 +1297,7 @@
       "stopDate": "The end date cannot be before the start date",
       "customer": "Choose a customer from the list",
       "zone": "Choose a zone",
-      "vehicle": "Choose a vehicle class"
+      "vehicle": "Choose a price band"
     },
     "reason": {
       "openExists": "An open surcharge already uses these conditions",

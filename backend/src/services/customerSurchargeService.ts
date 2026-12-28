@@ -175,7 +175,7 @@ function nullableZone(value: string | null | undefined): SurchargeZone | null {
 function nullableVehicle(value: string | null | undefined): VehicleClass | null {
   if (value == null || value === '') return null;
   if (!['le_2_5', 'gt_8_16', 'gt_16_23', 'pallet'].includes(value)) {
-    fail('INVALID_FEE_CONDITION', 'Khung xe không hợp lệ');
+    fail('INVALID_FEE_CONDITION', 'Khung giá không hợp lệ');
   }
   return value as VehicleClass;
 }
@@ -637,7 +637,7 @@ export const customerSurchargeService = {
   }): Promise<SurchargeLookupResult> {
     const zone = nullableZone(input.zone);
     const vehicleClass = nullableVehicle(input.vehicle_class);
-    if (!zone || !vehicleClass) fail('INVALID_FEE_CONDITION', 'Vùng và khung xe là bắt buộc khi tra cứu');
+    if (!zone || !vehicleClass) fail('INVALID_FEE_CONDITION', 'Vùng và khung giá là bắt buộc khi tra cứu');
     const onDate = assertDate(input.on_date);
     const customerName = nameKey(input.ten_khach_hang ?? '');
     const address = nameKey(input.dia_chi_giao_hang ?? '');
@@ -696,7 +696,7 @@ export const customerSurchargeService = {
     vehicleClass: VehicleClass,
     onDate: string,
   ): Promise<Record<FeeType, FeeHit>> {
-    const params: unknown[] = [onDate, customerName];
+    const params: unknown[] = [onDate, nameKey(customerName)];
     let pointClause = 'FALSE';
     if (customerId != null) {
       params.push(customerId);
