@@ -5,6 +5,42 @@ description: Ghi lại các bài học kinh nghiệm, bug đã fix, và pitfalls
 # Lessons Learned — PhuPhatCorp
 
 ---
+## Lesson: NCC `VP` là nhà GẠO, cột `5 nhà` dịch sang phải sau `GẠO`
+- **Ngày:** 2026-12-28
+- **Severity:** Medium
+- **Feature liên quan:** Xử lý data giao hàng 5 nhà (`processDeliveryData`, `processedV2`)
+- **Vấn đề & Bài học:**
+  - File ERP có mã NCC `VP` cho gạo. Nếu để `getFactory` rơi về CLV thì dòng gạo lẫn vào sheet CLV và mất cột `GẠO`.
+  - Khi chèn `GẠO` ngay sau `NDFC`, cột tổng chuyến (không tiêu đề, kế toán gọi `5 nhà`) dịch từ cột 24 sang cột 25 trên Processed. `Processed v2` phải đọc header `GẠO` rồi lấy cột kế bên; file cũ không có `GẠO` vẫn đọc cột 24.
+  - Processor không đổi số hóa đơn như file TALY kế toán (`NDFC1`→`TNP14`, `XV22`→`XV30`).
+- **Files liên quan:** `frontend/src/utils/processDeliveryData.ts`, `frontend/src/utils/processedV2.ts`
+- **Regression test:** `frontend/tests/processDeliveryData.vpGao.test.ts`, `frontend/tests/processedV2.splitCheck.test.ts`
+
+---
+## Bug: Bảng kê bỏ trống phụ phí đại lý khi tên khách viết hoa
+- **Ngày:** 2026-12-02
+- **Severity:** High
+- **Feature liên quan:** Lên bảng kê thô ND-MCC / CLV / Calofic, phụ phí giao hàng
+- **Triệu chứng:** CÔNG TY TNHH DỊCH VỤ EB trên `ND-MCC 26-29.10` trống phí bốc xếp và phụ phí giao hàng. Rule đại lý đang mở: bốc xếp tỉnh 90.000, phụ phí giao hàng tỉnh 270.000 từ 2026-07-01. Không có rule chuyển tải.
+- **Root cause:** `resolveFees` so `lower(trim(ten_khach_hang))` với tên Excel chưa `nameKey`. API tra cứu đã viết thường tên trước khi gọi. `lookupSurcharges` gửi tên nguyên bản, nên rule `customer_id` null không khớp.
+- **Fix:** `resolveFees` đưa tên qua `nameKey` trước khi gán tham số SQL.
+- **File sửa:** `backend/src/services/customerSurchargeService.ts`
+- **Regression test:** `backend/src/__tests__/customerSurchargeService.test.ts` — `lowercases the dealer name before comparing customer_surcharge_rules`
+- **Cần chú ý:** Rule theo điểm trả vẫn khớp bằng `customer_id`. Phí chuyển tải chỉ hiện khi có rule loại đó.
+
+---
+## Bug: Sheet MCC (uni) trống cột 5 nhà khi cùng biển số sang chuyến sau
+- **Ngày:** 2026-11-28
+- **Severity:** High
+- **Feature liên quan:** Lên bảng kê thô ND-MCC (`ndMccEngine`)
+- **Triệu chứng:** Hóa đơn 00190475 (28/10, slot WH Unidepot, xe 50F 08817) trên `MCC (uni)` trống cột 5 nhà, cột O và thành tiền check. Sheet nguồn `MCC` dòng đó có CLF 0.255, MCC 0.15, NDFC 0.316, 5 nhà 0.721.
+- **Root cause:** Khối chuyến chỉ cắt khi đổi `Số tàu`. Hóa đơn 00188955 ngày 26/10 đứng liền trước và giữ cờ mang số nhà. Dòng 28/10 có header 5 nhà riêng nhưng không được đọc.
+- **Fix:** Flush khối khi một dòng sau cùng biển số tự mang số `CLF`…`5 nhà`. Dòng không mang số nhà vẫn ở khối cũ, kể cả khác khung giá.
+- **File sửa:** `backend/src/services/bangKeTho/ndMccEngine.ts`
+- **Regression test:** `backend/src/__tests__/bangKeThoNdMccEngine.test.ts` — `keeps a later same-plate invoice 5 nhà on MCC (uni)`
+- **Cần chú ý:** Không cắt khối chỉ vì khác khung giá. Chuyến Pallet cùng ngày không có số nhà vẫn dùng header của dòng đầu biển số.
+
+---
 ## Bug: Temporal Dead Zone (TDZ) ReferenceError với biến derived trong React component
 - **Ngày:** 2026-10-16
 - **Feature:** Theo dõi hóa đơn (`DocumentViewerModal.tsx`)

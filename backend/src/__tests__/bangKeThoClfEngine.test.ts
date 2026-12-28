@@ -164,6 +164,8 @@ describe('processClfWorkbook', () => {
     const row = out.getWorksheet('STHI')!.getRow(3);
     expect(row.getCell(22).value).toBe(1200);
     expect(formulaOf(row.getCell(11))).toBe('I3&" "&N3&" ("&E3&")"');
+    expect(formulaOf(row.getCell(25))).toContain('$N:$N');
+    expect(formulaOf(out.getWorksheet('NPP')!.getRow(3).getCell(22))).toContain('$K:$K');
     expect(formulaOf(row.getCell(32))).toBe('SUM(AB3:AD3)');
     expect(row.getCell(31).value).toBe(999);
     expect(row.getCell(37).value).toBe('CLF');
@@ -201,6 +203,8 @@ describe('processClfWorkbook', () => {
     await out.xlsx.load(buffer as any);
     const sthi = out.getWorksheet('STHI')!;
     expect(sthi.getRow(3).getCell(3).value).toBe('A1');
+    const sthiHeader = sthi.getRow(2).getCell(5).fill;
+    expect(sthiHeader && sthiHeader.type === 'pattern' ? sthiHeader.fgColor?.argb : undefined).toBe('FFE6E0EC');
     expect(sthi.getRow(4).getCell(3).value).toBe('Z1');
   });
 

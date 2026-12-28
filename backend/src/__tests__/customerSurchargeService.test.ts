@@ -254,6 +254,39 @@ function storedRule(overrides: Record<string, unknown> = {}) {
   };
 }
 
+describe('Regression: bảng kê khớp phụ phí đại lý khi tên khách còn viết hoa', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('lowercases the dealer name before comparing customer_surcharge_rules', async () => {
+    // Bug gốc — ND-MCC gửi "CÔNG TY TNHH DỊCH VỤ EB", SQL so với lower(trim(ten_khach_hang)) nên phí bốc xếp và phụ phí giao hàng thành null.
+    // Ngày fix: 2026-12-02
+    mockPool.query.mockResolvedValueOnce({
+      rows: [
+        { ...base, id: 211, ten_khach_hang: 'CÔNG TY TNHH DỊCH VỤ EB', fee_type: 'boc_xep', zone: 'tinh', vehicle_class: null, amount: 90000 },
+        { ...base, id: 201, ten_khach_hang: 'CÔNG TY TNHH DỊCH VỤ EB', fee_type: 'phu_phi_giao_hang', zone: 'tinh', vehicle_class: null, amount: 270000, pricing_unit: 'chuyen' },
+      ],
+    } as never);
+
+    const fees = await customerSurchargeService.resolveFees(
+      'CÔNG TY TNHH DỊCH VỤ EB',
+      1224,
+      'tinh',
+      'le_2_5',
+      '2026-10-27',
+    );
+
+    expect(mockPool.query).toHaveBeenCalledWith(
+      expect.stringContaining('lower(trim(ten_khach_hang))'),
+      ['2026-10-27', 'công ty tnhh dịch vụ eb', 1224],
+    );
+    expect(fees.boc_xep).toMatchObject({ rate: 90000, scope: 'dai_ly', reason: 'MATCHED' });
+    expect(fees.phu_phi_giao_hang).toMatchObject({ rate: 270000, scope: 'dai_ly', reason: 'MATCHED' });
+    expect(fees.chuyen_tai).toMatchObject({ rate: null, reason: 'NO_RULE' });
+  });
+});
+
 describe('customer surcharge calendar dates', () => {
   beforeEach(() => {
     jest.clearAllMocks();

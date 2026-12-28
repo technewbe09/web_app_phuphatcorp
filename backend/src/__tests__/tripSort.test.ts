@@ -13,6 +13,7 @@ function sample(overrides: Partial<Sample> = {}): Sample {
     dealer: 'Đại lý A',
     tripDateIso: '2026-07-01',
     invoiceNo: 'HD',
+    khungGia: '>8-16 tấn',
     ...overrides,
   };
 }
@@ -117,5 +118,19 @@ describe('sortByTrip', () => {
       'blank-fee',
       'blank-dest',
     ]);
+  });
+
+  it('keeps one plate and date together and orders price frames inside that cluster', () => {
+    const rows = [
+      sample({ id: 'other', truckNo: '60A 20000', actualDest: 'Cần Thơ', invoiceNo: 'O' }),
+      sample({ id: 'big', truckNo: '51C 10000', khungGia: '>16-23 tấn', invoiceNo: 'B', actualDest: 'Bạc Liêu' }),
+      sample({ id: 'mid-2', truckNo: '51C 10000', khungGia: '>8-16 tấn', invoiceNo: 'M2' }),
+      sample({ id: 'pallet', truckNo: '51C 10000', khungGia: 'Pallet', invoiceNo: 'P', actualDest: 'Đồng Nai' }),
+      sample({ id: 'mid-1', truckNo: '51C 10000', khungGia: '>8-16 tấn', invoiceNo: 'M1' }),
+      sample({ id: 'small', truckNo: '51C 10000', khungGia: '>2.5-8 tấn', invoiceNo: 'S' }),
+      sample({ id: 'odd', truckNo: '51C 10000', khungGia: 'khác', invoiceNo: 'X' }),
+    ];
+
+    expect(ids(rows)).toEqual(['pallet', 'big', 'mid-2', 'mid-1', 'small', 'odd', 'other']);
   });
 });

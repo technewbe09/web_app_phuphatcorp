@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { bangKeThoPricingLookup, resolveClfBook } from './pricingLookup';
-import { sortByTrip, type TripSortFields } from './tripSort';
+import { applyBangKeSheetChrome } from './sheetChrome';
+import { billingTripKey, sortByTrip, type TripSortFields } from './tripSort';
 
 export interface ClfStats {
   sthi_rows: number;
@@ -336,7 +337,7 @@ function writeRichLine(
   let tripKey = '';
   lines.forEach((line, index) => {
     const r = index + 3;
-    const key = `${line.truckNo}__${line.invoiceDateIso}`;
+    const key = billingTripKey(line.truckNo, line.invoiceDateIso, line.khungGia);
     const firstOfTrip = key !== tripKey;
     if (firstOfTrip) {
       tripKey = key;
@@ -373,7 +374,7 @@ function writeRichLine(
     row.getCell(24).value = { formula: `IF($C${r}=$C${r - 1},0,SUMIF($C:$C,$C${r},$W:$W))` };
     row.getCell(24).numFmt = TON_FMT;
     row.getCell(25).value = {
-      formula: `IF(AND(E${r}=E${r - 1},D${r}=D${r - 1}),0,SUMIFS($W:$W,$D:$D,$D${r},$E:$E,$E${r}))`,
+      formula: `IF(AND(E${r}=E${r - 1},D${r}=D${r - 1},N${r}=N${r - 1}),0,SUMIFS($W:$W,$D:$D,$D${r},$E:$E,$E${r},$N:$N,$N${r}))`,
     };
     row.getCell(25).numFmt = TON_FMT;
     const fiveLetter = colLetter(fiveCol);
@@ -415,6 +416,7 @@ function writeRichLine(
     writeHouses(row, houseCol, line);
     paintPartial(row, [8, 9, 10], 13, line);
   });
+  applyBangKeSheetChrome(ws);
 }
 
 function colLetter(col: number): string {
@@ -440,7 +442,7 @@ function writeNppLine(workbook: ExcelJS.Workbook, lines: ClfLine[]): void {
   let tripKey = '';
   lines.forEach((line, index) => {
     const r = index + 3;
-    const key = `${line.truckNo}__${line.invoiceDateIso}`;
+    const key = billingTripKey(line.truckNo, line.invoiceDateIso, line.khungGia);
     const firstOfTrip = key !== tripKey;
     if (firstOfTrip) tripKey = key;
     const row = ws.getRow(r);
@@ -462,7 +464,7 @@ function writeNppLine(workbook: ExcelJS.Workbook, lines: ClfLine[]): void {
     row.getCell(21).value = { formula: `IF($B${r}=$B${r - 1},0,SUMIF($B:$B,$B${r},$T:$T))` };
     row.getCell(21).numFmt = TON_FMT;
     row.getCell(22).value = {
-      formula: `IF(AND(D${r}=D${r - 1},C${r}=C${r - 1}),0,SUMIFS($T:$T,$C:$C,$C${r},$D:$D,$D${r}))`,
+      formula: `IF(AND(D${r}=D${r - 1},C${r}=C${r - 1},K${r}=K${r - 1}),0,SUMIFS($T:$T,$C:$C,$C${r},$D:$D,$D${r},$K:$K,$K${r}))`,
     };
     row.getCell(22).numFmt = TON_FMT;
     if (firstOfTrip) {
@@ -472,6 +474,7 @@ function writeNppLine(workbook: ExcelJS.Workbook, lines: ClfLine[]): void {
     writeHouses(row, 24, line);
     paintPartial(row, [9, 10], 8, line);
   });
+  applyBangKeSheetChrome(ws);
 }
 
 interface InvoiceRollup {
@@ -553,9 +556,9 @@ function rollupInvoices(lines: ClfLine[]): InvoiceRollup[] {
   let i = 0;
   while (i < invoices.length) {
     const start = i;
-    const trip = `${invoices[i].truckNo}__${invoices[i].invoiceDateIso}`;
+    const trip = billingTripKey(invoices[i].truckNo, invoices[i].invoiceDateIso, invoices[i].khungGia);
     let tons = 0;
-    while (i < invoices.length && `${invoices[i].truckNo}__${invoices[i].invoiceDateIso}` === trip) {
+    while (i < invoices.length && billingTripKey(invoices[i].truckNo, invoices[i].invoiceDateIso, invoices[i].khungGia) === trip) {
       tons += invoices[i].invoiceTons;
       i++;
     }
@@ -624,9 +627,9 @@ function writeCover(
   let i = 0;
   while (i < invoices.length) {
     const start = i;
-    const trip = `${invoices[i].truckNo}__${invoices[i].invoiceDateIso}`;
+    const trip = billingTripKey(invoices[i].truckNo, invoices[i].invoiceDateIso, invoices[i].khungGia);
     const blockStart = rowIdx;
-    while (i < invoices.length && `${invoices[i].truckNo}__${invoices[i].invoiceDateIso}` === trip) {
+    while (i < invoices.length && billingTripKey(invoices[i].truckNo, invoices[i].invoiceDateIso, invoices[i].khungGia) === trip) {
       const inv = invoices[i];
       const first = i === start;
       const r = rowIdx;
@@ -694,6 +697,7 @@ function writeCover(
     total.getCell(25).value = invoices[start].khuVuc;
     rowIdx += 1;
   }
+  applyBangKeSheetChrome(ws);
 }
 
 function clfTripFields(line: ClfLine): TripSortFields {
@@ -704,6 +708,7 @@ function clfTripFields(line: ClfLine): TripSortFields {
     dealer: line.dealer,
     tripDateIso: line.invoiceDateIso,
     invoiceNo: line.invoiceNo,
+    khungGia: line.khungGia,
   };
 }
 

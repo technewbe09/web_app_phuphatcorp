@@ -6,6 +6,8 @@ export interface TripSortFields {
   /** Calendar date `YYYY-MM-DD`, or `''` when the source cell cannot be read. */
   tripDateIso: string;
   invoiceNo: string;
+  /** Exact price-frame text. Same plate and date with a different frame is another trip. */
+  khungGia: string;
 }
 
 /**
@@ -88,6 +90,39 @@ function compareTripDate(a: string, b: string): number {
   return 0;
 }
 
+/** Known frames first. Anything else, including a blank, sorts after them. */
+function khungRank(khungGia: string): number {
+  switch (khungGia.trim()) {
+    case 'Pallet':
+      return 0;
+    case '>16-23 tấn':
+      return 1;
+    case '>8-16 tấn':
+      return 2;
+    case '>2.5-8 tấn':
+      return 3;
+    case '≤2.5 tấn':
+      return 4;
+    default:
+      return khungGia.trim() ? 5 : 6;
+  }
+}
+
+export function compareKhungGia(a: string, b: string): number {
+  const rank = khungRank(a) - khungRank(b);
+  if (rank !== 0) return rank;
+  return compareViText(a, b);
+}
+
+/** Billing trip: plate + calendar date + exact price frame. */
+export function billingTripKey(truckNo: string, tripDateIso: string, khungGia: string): string {
+  return `${truckNo.trim()}___${tripDateIso}___${khungGia.trim()}`;
+}
+
+function clusterKey(truckNo: string, tripDateIso: string): string {
+  return `${truckNo.trim()}___${tripDateIso}`;
+}
+
 /** Negative when `a` should represent the trip ahead of `b`. */
 function compareInvoice(a: TripSortFields, b: TripSortFields): number {
   const dest = compareViText(a.actualDest, b.actualDest);
@@ -114,6 +149,12 @@ interface TripBucket<T> {
   sourceIndex: number;
 }
 
+interface TripCluster<T> {
+  buckets: TripBucket<T>[];
+  fields: TripSortFields[];
+  sourceIndex: number;
+}
+
 function compareBuckets<T>(a: TripBucket<T>, b: TripBucket<T>): number {
   const left = representativeOf(a.fields);
   const right = representativeOf(b.fields);
@@ -131,16 +172,18 @@ function compareBuckets<T>(a: TripBucket<T>, b: TripBucket<T>): number {
 }
 
 /**
- * Orders whole trips. Rows inside a trip stay in their original order.
- * The trip's place comes from its representative invoice: earliest actual
- * destination, then higher loading fee (blank counts as 0), then dealer.
- * Plate and invoice date belong to the trip. A full tie keeps source order.
+ * Orders whole trips. A trip is plate + date + price frame. Rows inside a
+ * trip stay in their original order. Trips that share a plate and date stay
+ * together, ordered Pallet, then heavier frames. That cluster's place still
+ * comes from its representative invoice: earliest actual destination, then
+ * higher loading fee (blank counts as 0), then dealer, plate, and date.
+ * A full tie keeps source order.
  */
 export function sortByTrip<T>(rows: readonly T[], pick: (row: T) => TripSortFields): T[] {
   const buckets = new Map<string, TripBucket<T>>();
   rows.forEach((row, index) => {
     const fields = pick(row);
-    const key = `${fields.truckNo.trim()}___${fields.tripDateIso}`;
+    const key = billingTripKey(fields.truckNo, fields.tripDateIso, fields.khungGia);
     let bucket = buckets.get(key);
     if (!bucket) {
       bucket = { rows: [], fields: [], sourceIndex: index };
@@ -149,5 +192,31 @@ export function sortByTrip<T>(rows: readonly T[], pick: (row: T) => TripSortFiel
     bucket.rows.push(row);
     bucket.fields.push(fields);
   });
-  return [...buckets.values()].sort(compareBuckets).flatMap((bucket) => bucket.rows);
+
+  const clusters = new Map<string, TripCluster<T>>();
+  for (const bucket of buckets.values()) {
+    const first = bucket.fields[0];
+    const key = clusterKey(first.truckNo, first.tripDateIso);
+    let cluster = clusters.get(key);
+    if (!cluster) {
+      cluster = { buckets: [], fields: [], sourceIndex: bucket.sourceIndex };
+      clusters.set(key, cluster);
+    }
+    cluster.buckets.push(bucket);
+    cluster.fields.push(...bucket.fields);
+    if (bucket.sourceIndex < cluster.sourceIndex) cluster.sourceIndex = bucket.sourceIndex;
+  }
+
+  return [...clusters.values()]
+    .sort((left, right) => compareBuckets(
+      { rows: [], fields: left.fields, sourceIndex: left.sourceIndex },
+      { rows: [], fields: right.fields, sourceIndex: right.sourceIndex },
+    ))
+    .flatMap((cluster) => cluster.buckets
+      .sort((left, right) => {
+        const khung = compareKhungGia(left.fields[0].khungGia, right.fields[0].khungGia);
+        if (khung !== 0) return khung;
+        return left.sourceIndex - right.sourceIndex;
+      })
+      .flatMap((bucket) => bucket.rows));
 }

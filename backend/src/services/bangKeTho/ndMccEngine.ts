@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { bangKeThoPricingLookup, resolveTargetBook } from './pricingLookup';
-import { readableInvoiceDateIso, sortByTrip, type TripSortFields } from './tripSort';
+import { applyBangKeSheetChrome } from './sheetChrome';
+import { billingTripKey, readableInvoiceDateIso, sortByTrip, type TripSortFields } from './tripSort';
 
 export interface NdMccStats {
   mcc_rows: number;
@@ -168,11 +169,14 @@ export const ORDERED_SHEET_NAMES = OUTPUT_SHEET_NAMES;
 const SHEETS_TO_REMOVE = new Set([
   'VFM',
   'VFM (2)',
+  'VFM (UNI)',
   'CLV',
   'STHI',
   'STHI (uni)',
+  'STHI (UNI)',
   'NPP',
   'TINH',
+  'CLF (2)'
 ]);
 
 export const PARTIAL_MATCH_FILL: ExcelJS.Fill = {
@@ -248,6 +252,12 @@ function cellNumOrNull(row: ExcelJS.Row, col: number | undefined): number | null
   const num = typeof val === 'number' ? val : parseFloat(String(val).replace(/,/g, ''));
   if (!Number.isFinite(num)) return null;
   return num;
+}
+
+/** A source row that prints CLF…5 nhà is the first line of a trip, even when the plate did not change. */
+function rowCarriesHouseSummary(row: ExcelJS.Row, layout: FactoryColumns): boolean {
+  const summary = readHouseSummary(row, layout);
+  return summary.total5Nha !== null && summary.total5Nha > 0;
 }
 
 function readHouseSummary(row: ExcelJS.Row, layout: FactoryColumns): TripFiveHousesSummary {
@@ -367,7 +377,8 @@ function readFactorySheet(ws: ExcelJS.Worksheet, supplierCode: string): Processe
     const invoice = cellStr(row, cols, 'Số hóa đơn');
     const truck = cellStr(row, cols, 'Số tàu');
     if (!supplier && !invoice && !truck) continue;
-    if (block.length > 0 && truck !== blockTruck) flush();
+    const nextTripHeader = block.length > 0 && rowCarriesHouseSummary(row, layout);
+    if (block.length > 0 && (truck !== blockTruck || nextTripHeader)) flush();
     if (block.length === 0) blockTruck = truck;
     block.push(row);
   }
@@ -489,20 +500,21 @@ export async function processNdMccWorkbook(
   const mccTtRows = mccRows.filter((r) => (r.slot || '').toUpperCase().includes('UNI 1') || (r.slot || '').toUpperCase() === 'TT');
 
   buildGocSheet(safeAddSheet('MCC (goc)'), mccRows);
-  buildSummarySheet(safeAddSheet('MCC-clv'), mccClvRows, { clvMoneyFormulas: true });
-  buildSummarySheet(safeAddSheet('MCC (uni)'), mccUniRows);
-  buildSummarySheet(safeAddSheet('MCC (tt)'), mccTtRows, { commaActualDest: true });
+  buildSummarySheet(safeAddSheet('MCC-clv'), mccClvRows, { clvMoneyFormulas: true, checkAmount: 'nTimesT' });
+  buildSummarySheet(safeAddSheet('MCC (uni)'), mccUniRows, { checkAmount: 'prorate' });
+  buildSummarySheet(safeAddSheet('MCC (tt)'), mccTtRows, { commaActualDest: true, checkAmount: 'nTimesT' });
 
   const ndfcClvRows = ndfcRows.filter((r) => (r.slot || '').toUpperCase().includes('CALOFIC HP') || (r.slot || '').toUpperCase() === 'CLV');
   const ndfcUniRows = ndfcRows.filter((r) => (r.slot || '').toUpperCase().includes('UNI 3') || (r.slot || '').toUpperCase() === 'UNI');
   const ndfcTtRows = ndfcRows.filter((r) => (r.slot || '').toUpperCase().includes('UNI 1') || (r.slot || '').toUpperCase() === 'TT');
 
   buildGocSheet(safeAddSheet('NDFC (goc)'), ndfcRows);
-  buildSummarySheet(safeAddSheet('NDFC-clv'), ndfcClvRows, { clvMoneyFormulas: true });
-  buildSummarySheet(safeAddSheet('NDFC (uni)'), ndfcUniRows);
+  buildSummarySheet(safeAddSheet('NDFC-clv'), ndfcClvRows, { clvMoneyFormulas: true, checkAmount: 'nTimesT' });
+  buildSummarySheet(safeAddSheet('NDFC (uni)'), ndfcUniRows, { checkAmount: 'prorate' });
   buildSummarySheet(safeAddSheet('NDFC (tt)'), ndfcTtRows, {
     commaActualDest: true,
     smallTruckInvoiceFormula: true,
+    checkAmount: 'nTimesT',
   });
 
   const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
@@ -539,24 +551,7 @@ const GOC_HEADERS = [
 ];
 
 function addGocHeaderRow(ws: ExcelJS.Worksheet): ExcelJS.Row {
-  const headerRow = ws.addRow(GOC_HEADERS);
-  headerRow.height = 28;
-  headerRow.eachCell((cell) => {
-    cell.font = { bold: true, size: 10 };
-    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-    cell.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FFE2EFDA' },
-    };
-    cell.border = {
-      top: { style: 'thin' },
-      left: { style: 'thin' },
-      bottom: { style: 'thin' },
-      right: { style: 'thin' },
-    };
-  });
-  return headerRow;
+  return ws.addRow(GOC_HEADERS);
 }
 
 function setGocColWidths(ws: ExcelJS.Worksheet): void {
@@ -577,6 +572,7 @@ function ndMccTripFields(row: ProcessedRow): TripSortFields {
     dealer: row.dealer,
     tripDateIso: readableInvoiceDateIso(row.invoiceDate),
     invoiceNo: row.invoiceNo,
+    khungGia: row.khungGia,
   };
 }
 
@@ -596,6 +592,7 @@ function buildGocSheet(ws: ExcelJS.Worksheet, rows: ProcessedRow[]): void {
   if (!hasA && !hasB) {
     ws.addRow([]);
     addGocHeaderRow(ws);
+    applyBangKeSheetChrome(ws);
     setGocColWidths(ws);
     return;
   }
@@ -607,7 +604,7 @@ function buildGocSheet(ws: ExcelJS.Worksheet, rows: ProcessedRow[]): void {
     const formulaHoaDon = { formula: `G${rowNum}&", ("&L${rowNum}&"), xe "&D${rowNum}` };
     const formulaRoundMt = { formula: `ROUND(U${rowNum}/1000,3)` };
     const formulaTanHd = { formula: `IF($B${rowNum}=$B${prevRowNum},0,SUMIF($B:$B,$B${rowNum},$V:$V))` };
-    const formulaTanChuyen = { formula: `IF(AND(D${rowNum}=D${prevRowNum},C${rowNum}=C${prevRowNum}),0,SUMIFS($V:$V,$C:$C,$C${rowNum},$D:$D,$D${rowNum}))` };
+    const formulaTanChuyen = { formula: `IF(AND(D${rowNum}=D${prevRowNum},C${rowNum}=C${prevRowNum},L${rowNum}=L${prevRowNum}),0,SUMIFS($V:$V,$C:$C,$C${rowNum},$D:$D,$D${rowNum},$L:$L,$L${rowNum}))` };
     const formulaTongChuyen = r.showHouseTotals ? { formula: `AL${rowNum}` } : '';
     const formulaThanhTienCheck = { formula: `ROUND(X${rowNum}*SUM(Z${rowNum}:AB${rowNum}),0)` };
     const formulaThanhTienHd = { formula: `ROUND(X${rowNum}*Z${rowNum},0)` };
@@ -822,6 +819,7 @@ function buildGocSheet(ws: ExcelJS.Worksheet, rows: ProcessedRow[]): void {
     totalRowB.getCell(31).numFmt = '#,##0';
   }
 
+  applyBangKeSheetChrome(ws);
   setGocColWidths(ws);
 }
 
@@ -831,31 +829,14 @@ const SUMMARY_HEADERS = [
   'Tên khách hàng', 'Địa chỉ giao hàng', 'Khung giá', 'Đơn vị tính',
   'Trọng lượng (Tấn/Hóa đơn)', 'Trọng lượng (Tấn/Chuyến)', 'Tổng trọng lượng chuyến',
   'Đơn giá vận chuyển (Đồng)', 'Phí bốc xếp (Đồng)', 'Phí chuyển tải (Đồng)', 'Phí ghép điểm (Đồng)',
-  'ĐƠN GIÁ TỔNG\n(Đồng)', 'Thành tiền\ncheck\n(Đồng)', 'Thành tiền\nhóa đơn\n(Đồng)', '',
+  'ĐƠN GIÁ TỔNG\n(Đồng)', 'Thành tiền\ncheck\n(Đồng)', 'Thành tiền\nhóa đơn\n(Đồng)', '', '',
   'SITE', 'KHU VỰC', 'Số dòng trên HĐ', 'Điều chỉnh Hóa đơn', '5 nhà',
   'CLF', 'VFM', 'MCC', 'CLV', 'NDFC', 'GẠO',
   'Tài xế', 'Thông tin bổ sung', 'Slot'
 ];
 
 function addSummaryHeaderRow(ws: ExcelJS.Worksheet): ExcelJS.Row {
-  const headerRow = ws.addRow(SUMMARY_HEADERS);
-  headerRow.height = 48;
-  headerRow.eachCell((cell) => {
-    cell.font = { bold: true, size: 10 };
-    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-    cell.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FFD9E1F2' },
-    };
-    cell.border = {
-      top: { style: 'thin' },
-      left: { style: 'thin' },
-      bottom: { style: 'thin' },
-      right: { style: 'thin' },
-    };
-  });
-  return headerRow;
+  return ws.addRow(SUMMARY_HEADERS);
 }
 
 function setSummaryColWidths(ws: ExcelJS.Worksheet): void {
@@ -870,8 +851,10 @@ function setSummaryColWidths(ws: ExcelJS.Worksheet): void {
 interface SummarySheetOptions {
   commaActualDest?: boolean;
   smallTruckInvoiceFormula?: boolean;
-  /** MCC-clv and NDFC-clv: rate in T, money in U/V, trip weight from CLF. */
+  /** MCC-clv and NDFC-clv: rate in T, invoice money in V. Trip weight (O) equals 5 nhà (AC). */
   clvMoneyFormulas?: boolean;
+  /** U on clv/tt is N*T. U on uni is T/O*N. */
+  checkAmount?: 'nTimesT' | 'prorate';
 }
 
 function writeSummaryAmountTotals(
@@ -895,7 +878,7 @@ function writeSummaryAmountTotals(
 }
 
 function tripKeyOf(row: ProcessedRow): string {
-  return `${row.truckNo.trim()}___${readableInvoiceDateIso(row.invoiceDate)}`;
+  return billingTripKey(row.truckNo, readableInvoiceDateIso(row.invoiceDate), row.khungGia);
 }
 
 /** Direct-delivery sheets show province and ward separated by a comma. */
@@ -924,6 +907,7 @@ function buildSummarySheet(
   if (!hasA && !hasB) {
     ws.addRow([]);
     addSummaryHeaderRow(ws);
+    applyBangKeSheetChrome(ws);
     setSummaryColWidths(ws);
     return;
   }
@@ -970,22 +954,20 @@ function buildSummarySheet(
     const hasTripTons = tripWeight > 0;
     const writeClvMoney = hasTripTons && (!le25 || showHouseTotals);
     const formulaTongChuyen = showHouseTotals
-      ? { formula: clvMoney ? `AC${rowIdx}` : `AB${rowIdx}` }
+      ? { formula: `AC${rowIdx}` }
       : '';
     const formulaDonGiaTong = !isFirstInTrip
       ? ''
       : clvMoney
         ? { formula: `SUM(P${rowIdx}:S${rowIdx})` }
         : { formula: `ROUND(N${rowIdx}*SUM(P${rowIdx}:R${rowIdx}),0)` };
-    const formulaThanhTienCheck = !clvMoney
-      ? { formula: `ROUND(N${rowIdx}*P${rowIdx},0)` }
-      : writeClvMoney
-        ? {
-            formula: le25
-              ? `ROUND(T${rowIdx}/O${rowIdx}*N${rowIdx},0)`
-              : `ROUND(N${rowIdx}*T${rowIdx},0)`,
-          }
-        : '';
+    const nTimesT = { formula: `ROUND(N${rowIdx}*T${rowIdx},0)` };
+    const prorate = { formula: `ROUND(T${rowIdx}/O${rowIdx}*N${rowIdx},0)` };
+    const formulaThanhTienCheck = options.checkAmount === 'prorate'
+      ? (showHouseTotals ? prorate : '')
+      : clvMoney
+        ? (writeClvMoney ? nTimesT : '')
+        : nTimesT;
     const formulaThanhTienHd = !clvMoney
       ? ''
       : writeClvMoney
@@ -995,7 +977,7 @@ function buildSummarySheet(
               : `ROUND(N${rowIdx}*P${rowIdx},0)`,
           }
         : '';
-    const formula5Nha = showHouseTotals ? { formula: `SUBTOTAL(9,AC${rowIdx}:AH${rowIdx})` } : '';
+    const formula5Nha = showHouseTotals ? { formula: `SUBTOTAL(9,AD${rowIdx}:AI${rowIdx})` } : '';
 
     const displayKhungGia = first.khungGia;
 
@@ -1023,20 +1005,21 @@ function buildSummarySheet(
       formulaThanhTienCheck,        // U (21)
       formulaThanhTienHd,           // V (22)
       '',                           // W (23)
-      first.site,                   // X (24)
-      first.khuVuc,                 // Y (25)
-      '',                           // Z (26) Số dòng trên HĐ
-      '',                           // AA (27)
-      formula5Nha,                  // AB (28)
-      clfVal,                       // AC (29)
-      vfmVal,                       // AD (30)
-      mccVal,                       // AE (31)
-      clvVal,                       // AF (32)
-      ndfcVal,                      // AG (33)
-      gaoVal,                       // AH (34)
-      first.driver,                 // AI (35)
-      first.extraInfo,              // AJ (36)
-      first.slot,                   // AK (37)
+      '',                           // X (24)
+      first.site,                   // Y (25)
+      first.khuVuc,                 // Z (26)
+      '',                           // AA (27) Số dòng trên HĐ
+      '',                           // AB (28)
+      formula5Nha,                  // AC (29)
+      clfVal,                       // AD (30)
+      vfmVal,                       // AE (31)
+      mccVal,                       // AF (32)
+      clvVal,                      // AG (33)
+      ndfcVal,                      // AH (34)
+      gaoVal,                       // AI (35)
+      first.driver,                 // AJ (36)
+      first.extraInfo,              // AK (37)
+      first.slot,                   // AL (38)
     ];
 
     const row = ws.addRow(data);
@@ -1052,13 +1035,13 @@ function buildSummarySheet(
     row.getCell(20).numFmt = '#,##0';     // T
     row.getCell(21).numFmt = '#,##0';     // U
     row.getCell(22).numFmt = '#,##0';     // V
-    row.getCell(28).numFmt = '#,##0.000'; // AB
     row.getCell(29).numFmt = '#,##0.000'; // AC
     row.getCell(30).numFmt = '#,##0.000'; // AD
     row.getCell(31).numFmt = '#,##0.000'; // AE
     row.getCell(32).numFmt = '#,##0.000'; // AF
     row.getCell(33).numFmt = '#,##0.000'; // AG
     row.getCell(34).numFmt = '#,##0.000'; // AH
+    row.getCell(35).numFmt = '#,##0.000'; // AI
 
     const partialMatchRows = invRows.filter((item) => item.isPartialMatch);
     if (partialMatchRows.length > 0) {
@@ -1177,5 +1160,6 @@ function buildSummarySheet(
     totalRowB.getCell(21).numFmt = '#,##0';
   }
 
+  applyBangKeSheetChrome(ws);
   setSummaryColWidths(ws);
 }

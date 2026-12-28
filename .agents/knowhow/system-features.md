@@ -254,15 +254,16 @@ User upload file .xlsx ERP (Delivery Report)
       → Sort mỗi nhóm theo Số HĐ ASC (numeric-aware), rồi Mã NCC ASC
       → Final sort các nhóm theo Số tàu/xe ASC (natural sort: prefix numeric-aware → number numeric)
       → Tính Round(MT) = SUM(HĐ Trọng lượng Net) / 1000 per group
-      → Build output XLSX (8 sheets):
+      → Build output XLSX (9 sheets):
           Sheet "Sheet": dữ liệu thô gốc 100% nguyên bản từ file ERP
-          Sheet "Processed": tất cả dòng (44 cols), header + data + separator xám giữa nhóm
-          Sheet "Processed v2": bản sao từ Processed. Cột `5 nhà` và `Gạo` giữ nguyên vị trí, tiêu đề và giá trị. Không thêm cột `Gạo` khi Processed không có. Ép số O, P, Q và CLF, VFM, MCC, CLV, NDFC. Với `5 nhà` và `Gạo`, chỉ chữ đọc được thành số mới thành number format `#,##0.000`; ô đã là số giữ format; chữ khác giữ nguyên. Không thấy header `5 nhà` thì tải chuyến đọc cột 24. Tính lại Khung giá theo đúng số `5 nhà` trên dòng tổng, không cộng cột nhà và không lấy max với Round(MT). Dòng tổng trống hoặc bằng 0 thì lấy `5 nhà` của dòng chi tiết đầu, không có thì cộng `5 nhà` từng dòng, vẫn không có thì cộng Round(MT) từng dòng (tô #FFE599 + note nếu đổi), trừ khoảng (2,5–8] không Pallet thì giữ khung gốc. Một biển số là xe lớn khi trong file có chuyến khác nặng hơn 8 tấn hoặc chuyến Pallet. Chỉ khối khung gốc đúng `≤2.5 tấn` và tải không quá 2,5 tấn mới được kiểm tra. Cảnh báo khi biển số đó là xe lớn, kể cả khác ngày và không đứng kề: tô #F8CBAD, ghi chú `Cần kiểm tra tách chuyến`, không tự sửa. Nhãn khác không vào cảnh báo này. Khối gắn nhãn `≤2.5 tấn` nhưng tải nặng hơn 2,5 tấn vẫn tính lại khung, và vẫn là bằng chứng xe lớn khi tải hơn 8 tấn hoặc là Pallet. Dòng 1 liệt kê số hóa đơn của các chuyến bị cảnh báo.
-          Sheet "CLF": chỉ dòng factory CLF (46 cols), thêm Tấn/Hóa đơn & Tấn/Chuyến
+          Sheet "Processed": tất cả dòng (45 cols), header + data + separator xám giữa nhóm. Cột `GẠO` đứng ngay sau `NDFC`.
+          Sheet "Processed v2": bản sao từ Processed. Cột `5 nhà` và `Gạo`/`GẠO` giữ nguyên vị trí, tiêu đề và giá trị. Không thêm cột `Gạo` khi Processed không có. Ép số O, P, Q và CLF, VFM, MCC, CLV, NDFC. Với `5 nhà` và `Gạo`/`GẠO`, chỉ chữ đọc được thành số mới thành number format `#,##0.000`; ô đã là số giữ format; chữ khác giữ nguyên. Không thấy header `5 nhà` thì tải chuyến đọc cột ngay sau `GẠO` khi có header đó; file cũ không có `GẠO` vẫn đọc cột 24. Tính lại Khung giá theo đúng số `5 nhà` trên dòng tổng, không cộng cột nhà và không lấy max với Round(MT). Dòng tổng trống hoặc bằng 0 thì lấy `5 nhà` của dòng chi tiết đầu, không có thì cộng `5 nhà` từng dòng, vẫn không có thì cộng Round(MT) từng dòng (tô #FFE599 + note nếu đổi), trừ khoảng (2,5–8] không Pallet thì giữ khung gốc. Một biển số là xe lớn khi trong file có chuyến khác nặng hơn 8 tấn hoặc chuyến Pallet. Chỉ khối khung gốc đúng `≤2.5 tấn` và tải không quá 2,5 tấn mới được kiểm tra. Cảnh báo khi biển số đó là xe lớn, kể cả khác ngày và không đứng kề: tô #F8CBAD, ghi chú `Cần kiểm tra tách chuyến`, không tự sửa. Nhãn khác không vào cảnh báo này. Khối gắn nhãn `≤2.5 tấn` nhưng tải nặng hơn 2,5 tấn vẫn tính lại khung, và vẫn là bằng chứng xe lớn khi tải hơn 8 tấn hoặc là Pallet. Dòng 1 liệt kê số hóa đơn của các chuyến bị cảnh báo.
+          Sheet "CLF": chỉ dòng factory CLF (46 cols), thêm Tấn/Hóa đơn & Tấn/Chuyến. Sau `GẠO` chỉ còn một cột trống (Excel AA).
           Sheet "VFM": chỉ dòng factory VFM (46 cols)
           Sheet "MCC": chỉ dòng factory MCC (46 cols)
           Sheet "CLV": chỉ dòng factory CLV (46 cols)
           Sheet "NDFC": chỉ dòng factory NDFC (46 cols)
+          Sheet "VP": chỉ dòng factory VP (46 cols). Luôn tạo sheet này, kể cả khi file nguồn không có dòng NCC `VP`.
       → Return: { outputBlob, outputFilename, processedRows, groupCount, dateRange, warnings }
   → User tải file output xuống
 ```
@@ -310,8 +311,9 @@ User upload data_gao.xlsx (sheet "Data xuất")
 | CLF | — | Factory col: first row of invoice = SUM(Round(MT)) nếu MA_NCC=2000000001, else 0 |
 | VFM | — | Factory col: MA_NCC=2100000002 |
 | MCC | — | Factory col: MA_NCC=2000000007 |
-| CLV | — | Factory col: MA_NCC không khớp bất kỳ factory nào |
+| CLV | — | Factory col: MA_NCC không khớp CLF, VFM, MCC, NDFC, VP |
 | NDFC | — | Factory col: MA_NCC=2000000008 |
+| GẠO | — | Factory col: MA_NCC=`VP`. Dòng đầu hóa đơn VP = SUM(Round(MT)) của hóa đơn đó |
 | Col1 (không tiêu đề) | — | Dòng đầu tiên của khối = tổng Round(MT) khối; các dòng còn lại = 0 |
 | Col2 (không tiêu đề) | — | Tất cả dòng trong khối = tổng Round(MT) khối |
 | Tài xế | 29 | TAI_XE |
@@ -339,13 +341,13 @@ User upload data_gao.xlsx (sheet "Data xuất")
 - Nếu không tìm thấy → fallback tra bằng `TEN_KH + DIA_CHI` như bình thường
 - Các trường hợp khác: tra bằng `TEN_KH + DIA_CHI`
 
-**Sheets CLF / VFM / MCC / CLV / NDFC (46 cols):**
+**Sheets CLF / VFM / MCC / CLV / NDFC / VP (46 cols):**
 
-Giống sheet Processed, nhưng chèn thêm 2 cột giữa "Đơn vị tính" và "CLF": "Tấn/ Hóa đơn" (col 18) và "Tấn/ Chuyến" (col 19). Các cột CLF..NDFC bị đẩy sang col 20-24.
+Giống sheet Processed, nhưng chèn thêm 2 cột giữa "Đơn vị tính" và "CLF": "Tấn/ Hóa đơn" (col 18) và "Tấn/ Chuyến" (col 19). Các cột CLF..GẠO nằm ở col 20-25. Sau `GẠO` chỉ có một cột không tiêu đề (Excel AA, tổng chuyến trên dòng đầu khối), rồi tới `Tài xế`.
 
 | Khác biệt | Mô tả |
 |------------|-------|
-| Cột CLF/VFM/MCC/CLV/NDFC (col 20-24) — **dòng đầu tiên của khối** | Hiển thị sum của **toàn bộ group** (tất cả factories), giống separator row ở sheet Process. Các dòng còn lại giữ nguyên giá trị invoice-level |
+| Cột CLF/VFM/MCC/CLV/NDFC/GẠO (col 20-25) — **dòng đầu tiên của khối** | Hiển thị sum của **toàn bộ group** (tất cả factories), giống separator row ở sheet Process. Các dòng còn lại giữ nguyên giá trị invoice-level |
 | Col 18: **Tấn/ Hóa đơn** | Hiển thị ở dòng đầu tiên của mỗi invoice+factory = tổng tấn của invoice đó cho factory tương ứng. Các dòng còn lại = '' |
 | Col 19: **Tấn/ Chuyến** | Chỉ hiển thị ở dòng đầu khối = tổng tấn của factory đó trong khối. Các dòng còn lại = '' |
 
@@ -366,9 +368,9 @@ Giống sheet Processed, nhưng chèn thêm 2 cột giữa "Đơn vị tính" v�
 - **BR-002:** Trong mỗi nhóm, sort rows theo Số HĐ ASC (numeric-aware localeCompare), sau đó Mã nhà cung cấp ASC (numeric-aware)
 - **BR-003:** Final sort groups theo **biển số hiển thị** (`.slice(-9)` của Số tàu/xe đã normalize) ASC. Dùng `compareVehicleNumbers()` — sort theo prefix alphabetically → number numerically. Lý do: source data có nhiều format prefix khác nhau (`PPH `, `PPH-`, `PPH-P-`, `PPH-G-`, `PPH-ND-`, etc.) gây sai thứ tự nếu sort full string.
 - **BR-004:** Round(MT) = HD_TRONG_LUONG (col 19) / 1000, làm tròn 3 chữ số thập phân — tính per row (không phải per group)
-- **BR-005:** Output có 1 separator row giữa các nhóm (không có giữa row cuối và end-of-file). Separator row hiển thị SUM tại các cột: Round(MT), CLF, VFM, MCC, CLV, NDFC.
+- **BR-005:** Output có 1 separator row giữa các nhóm (không có giữa row cuối và end-of-file). Separator row hiển thị SUM tại các cột: Round(MT), CLF, VFM, MCC, CLV, NDFC, GẠO.
 - **BR-006:** Ngày HĐ là Excel serial number → convert sang DD/MM/YYYY string trong output
-- **BR-007:** Factory sheets (CLF/VFM/MCC/CLV/NDFC) — dòng đầu tiên của mỗi khối: cột CLF/VFM/MCC/CLV/NDFC hiển thị sum toàn group (giống separator row ở Process sheet)
+- **BR-007:** Factory sheets (CLF/VFM/MCC/CLV/NDFC/VP) — dòng đầu tiên của mỗi khối: cột CLF/VFM/MCC/CLV/NDFC/GẠO hiển thị sum toàn group (giống separator row ở Process sheet). NCC `VP` thuộc nhà GẠO, không vào CLV.
 - **BR-008:** Factory sheets — cột "Tấn/ Hóa đơn" (col 18): hiển thị ở dòng đầu tiên của mỗi invoice+factory = tổng tấn invoice đó theo factory đó
 - **BR-009:** Factory sheets — cột "Tấn/ Chuyến" (col 19): chỉ hiển thị ở dòng đầu khối = tổng tấn của factory đó trong khối
 - **BR-010:** Normalize Số tàu/xe: nếu 4 ký tự cuối là `" /L2"` → strip suffix này trước khi dùng làm group key, sort, và hiển thị
@@ -758,7 +760,7 @@ frontend/src/components/accounting-data/InvoiceNumbersPopup.tsx
 
 **Quy tắc sinh sheets ND-MCC:**
 - **Nguồn dòng:** Sheet `MCC` (mã `2000000007`) và sheet `NDFC` (mã `2000000008`). Thiếu một trong hai thì xử lý thất bại. Không đọc `Processed` và không sinh `Processed v2`. Khung giá giữ nguyên chữ trên dòng nguồn.
-- **Khối chuyến:** Các dòng liền nhau cùng `Số tàu`. `CLF`…`GẠO` và cột ngay sau `GẠO` (`5 nhà`) lấy từ dòng đầu khối, ghi một lần trên 8 sheet kết quả. Cờ ghép NDFC của `MCC (tt)` lấy từ cột `NDFC` của dòng đầu khối trên sheet `MCC`.
+- **Khối chuyến:** Các dòng liền nhau cùng `Số tàu`, cho đến khi một dòng sau cùng biển số tự mang số `CLF`…`5 nhà` (đầu chuyến mới, thường là ngày khác). Dòng cùng biển số không mang số nhà vẫn thuộc khối cũ, kể cả khi khác khung giá. `CLF`…`GẠO` và cột ngay sau `GẠO` (`5 nhà`) lấy từ dòng đầu khối, ghi một lần trên 8 sheet kết quả. Cờ ghép NDFC của `MCC (tt)` lấy từ cột `NDFC` của dòng đầu khối trên sheet `MCC`.
 - **Workbook:** Xóa đúng `VFM`, `VFM (2)`, `CLV`, `STHI`, `STHI (uni)`, `NPP`, `TINH`. Giữ các sheet còn lại đúng thứ tự. Thêm cuối file:
 1. `MCC (goc)`: Chi tiết từng dòng sản phẩm MCC.
 2. `MCC-clv`: Tổng hợp 1 dòng/hóa đơn, slot `CALOFIC HP` / `CLV`, sổ giá `MCC GH`.
@@ -771,13 +773,14 @@ frontend/src/components/accounting-data/InvoiceNumbersPopup.tsx
 - **Khung Pallet:** `Processed v2` ghi đúng chữ `Pallet` cho chuyến pallet, không gắn bậc tấn. ND-MCC tra `pallet_trip_price` khi khung là `Pallet`. Thành tiền giữ công thức tấn/chuyến × đơn giá.
 
 - **Bố cục 2 Bảng trên cùng sheet (Table A & Table B):**
-  - **Bảng A (> 2.5 tấn):** Nhóm theo chuyến xe (`truckNo` + `invoiceDateIso`). Ngay sau mỗi chuyến xe có dòng `Tổng cộng` từng xe. Cuối Bảng A có dòng `TỔNG CỘNG A` với công thức chia đôi `=SUM(...)/2`.
+  - **Bảng A (> 2.5 tấn):** Chuyến tính tiền là biển số + ngày + đúng chữ khung giá. Cùng biển số, cùng ngày, khác khung thì mỗi khung một tải chuyến, một đơn giá và một dòng `Tổng cộng`. Cùng khung vẫn một chuyến. Trong cụm đó thứ tự là `Pallet`, `>16-23 tấn`, `>8-16 tấn`, `>2.5-8 tấn`, rồi khung lạ. Cột 5 nhà giữ trên hóa đơn đang mang. Cờ ghép NDFC vẫn lấy từ cột `NDFC` của dòng đầu khối gốc. Cuối Bảng A có dòng `TỔNG CỘNG A` với công thức chia đôi `=SUM(...)/2`.
   - **Khoảng cách:** 6 dòng trống giữa Bảng A và Bảng B.
   - **Bảng B (`≤2.5 tấn`):** Lặp lại dòng Header, danh sách hóa đơn liên tục và kết thúc bằng dòng `TỔNG CỘNG B` với công thức `=SUM(...)` tính trực tiếp.
   - **Quy tắc Khung giá Pallet:** Các sub-sheet tóm tắt hiển thị text `'Pallet'` tại cột Khung giá (cột 11), cột Hóa đơn tự động sinh `(Pallet)`, đồng thời ô Khung giá được gắn Note lưu trữ khung giá gốc chi tiết ban đầu.
 - **Tiêu đề tiền trên 6 sheet con:** T là `ĐƠN GIÁ TỔNG`, U là `Thành tiền check`, V là `Thành tiền hóa đơn`. Cột `Số dòng trên HĐ` để trống. Hai sheet `(goc)` giữ tiêu đề cũ.
-- **Công thức tiền chỉ trên `MCC-clv` và `NDFC-clv`:** T = `SUM(P:S)` và đơn giá vận chuyển (P) chỉ trên dòng đầu mỗi chuyến. Hóa đơn sau của chuyến để trống T và P. O = `AC` trên dòng đang mang số nhà; dòng khác để trống. Cột 5 nhà vẫn `SUBTOTAL`. Bảng A: U = `ROUND(N*T,0)`, V = `ROUND(N*P,0)` khi N > 0. Bảng B: U = `ROUND(T/O*N,0)`, V = `ROUND(SUM(P:S)/O*N,0)` khi N > 0 và O không trống. N = 0 hoặc O trống thì U và V trống. O = 0 mà N > 0 vẫn ghi công thức chia. Dòng tổng của hai sheet này bỏ cộng T, cộng U và V; `TỔNG CỘNG A` vẫn chia 2.
-- **Bốn sheet uni/tt:** Giữ công thức cũ, cũng chỉ trên dòng đầu mỗi chuyến: T = `ROUND(N*SUM(P:R),0)`, P là đơn giá vận chuyển. Hóa đơn sau để trống T và P. U = `ROUND(N*P,0)`, V trống. Dòng tổng vẫn cộng T và U.
+- **Công thức tiền chỉ trên `MCC-clv` và `NDFC-clv`:** T = `SUM(P:S)` và đơn giá vận chuyển (P) chỉ trên dòng đầu mỗi chuyến. Hóa đơn sau của chuyến để trống T và P. O = `AC` trên dòng đang mang số nhà, bằng cột 5 nhà. Cột W và X để trống, tiêu đề tô như T, U, V; dòng khác để trống. Cột 5 nhà vẫn `SUBTOTAL`. Cả Bảng A và Bảng B: U = `ROUND(N*T,0)` khi N > 0. Bảng A: V = `ROUND(N*P,0)` khi N > 0. Bảng B: V = `ROUND(SUM(P:S)/O*N,0)` khi N > 0 và O không trống. N = 0 thì U và V trống. O trống thì V trống. O = 0 mà N > 0 vẫn ghi công thức chia ở V. Dòng tổng của hai sheet này bỏ cộng T, cộng U và V; `TỔNG CỘNG A` vẫn chia 2.
+- **Sheet `(tt)`:** T = `ROUND(N*SUM(P:R),0)` trên dòng đầu mỗi chuyến. Hóa đơn sau để trống T và P. U = `ROUND(N*T,0)`. V trống. Dòng tổng cộng T và U.
+- **Sheet `(uni)`:** T giống `(tt)`. U = `ROUND(T/O*N,0)` trên dòng đang mang số nhà (O có công thức). Dòng không có O thì U trống. V trống. Dòng tổng cộng T và U.
 
 **Lookup Rules:**
 - Khách hàng: Tra cứu `customers` theo cặp `(ten_khach_hang, dia_chi_giao_hang)` lấy `diem_tra_hang` (Đại lý), `tuyen_phuong` (Điểm giao hàng thực tế), `diem_giao_hang_tinh_phi` (Điểm tính phí). Sử dụng tiện ích `addressMatcher`:
@@ -792,6 +795,7 @@ frontend/src/components/accounting-data/InvoiceNumbersPopup.tsx
 - Giữ `Sheet`, `Sheet1`, `Processed`, `CLV`. Xóa sheet nguồn còn lại. Thêm `clv tấn`, `clv tấn (2)`, `tn-aav-pa`, `clv chuyến+uni-clv`, `clv chuyến`, `uni-clv`.
 - Khung `≤2.5 tấn` vào nhóm chuyến (khu vực `ST`). Khung khác vào nhóm tấn (khu vực `TỈNH`). Slot trống của nhóm tấn ra trang bìa `tn-aav-pa`. Slot `GST01_Vinh Tuong` ra `uni-clv` (không dòng Tổng cộng). Slot `GST01_CLV HP` của nhóm chuyến ra `clv chuyến`.
 - Sổ giá đúng tên `CLV`, không fallback. Khung `Pallet` lấy `pallet_trip_price`. Phụ phí bốc xếp và chuyển tải; trang bìa gọi cột chuyển tải là `Phụ phí giao hàng`.
+- Chuyến tính tiền là biển số + ngày + khung giá, cùng thứ tự khối với ND-MCC. Công thức Tấn/Chuyến chỉ cộng dòng cùng khung.
 - Trang bìa giữ hợp đồng WILMAR CLV. Tháng, số hóa đơn, ngày và số bảng kê để trống. Ô CLV trên UI có nút xử lý / tải / chạy lại như ND-MCC.
 
 **Quy tắc sinh workbook Calofic (CLF):**
@@ -801,6 +805,9 @@ frontend/src/components/accounting-data/InvoiceNumbersPopup.tsx
 - Hóa đơn toàn số trên `NPP` ra trang bìa `NPP1 (2)`. Hóa đơn không toàn số (TN, PA, AV) ra `tn-aav-pa`.
 - SITE `CLF` trên STHI, TINH, NPP, NPP1. SITE `UNI-CLF` trên `STHI (uni)`. Khu vực `ST` trên STHI và STHI (uni), `TỈNH` trên TINH, theo khung trên NPP.
 - Sổ giá đúng tên `CLF`. Trang bìa Calofic giữ hợp đồng `CALOFIC-PPH/2025` và bên mua Calofic Hiệp Phước. Trang bìa `STHI (uni) (2)` giữ hợp đồng WILMAR CLV. Tháng, số hóa đơn, ngày và số bảng kê để trống. Ô Calofic có nút xử lý / tải / chạy lại.
+- Chuyến tính tiền là biển số + ngày + khung giá, cùng thứ tự khối với ND-MCC. Công thức Tấn/Chuyến chỉ cộng dòng cùng khung.
+
+**Định dạng Excel:** Sheet do hệ thống ghi (kể cả dòng tiêu đề trên trang bìa CLV và Calofic) tô theo tên cột của mẫu ND-MCC, khớp vai trò sau khi bỏ hoa thường, xuống dòng và khoảng trắng. `Số tàu` như `SỐ XE`, `KHUNG TẢI` như khung giá, `PHÍ CHUYỂN TẢI` như phụ phí giao hàng, `HÓA ĐƠN` trên trang bìa là số hóa đơn. Cột đúng tên `Hóa đơn` nền vàng chữ đỏ. Cột vàng và sáu cột nhà không viền. Tiêu đề còn lại viền mỏng đen. Dòng tiêu đề cao 32, Times New Roman, đậm, căn giữa. Dòng dữ liệu không kẻ lưới. Viền dọc xám `#A9A9A9` trên Đại lý, hai cột điểm giao, thành tiền check và thành tiền hóa đơn. `Tổng cộng`, `TỔNG CỘNG A` và `TỔNG CỘNG B` chữ đen đậm 11pt. Nền hồng `#F2DCDB` từ cột A đến ô trước `SITE`. Từ `SITE` đến cột tiêu đề cuối chỉ có viền. Sheet không có `SITE` thì nền hồng chạy đến cột tiêu đề cuối. Ô khớp địa chỉ một phần vẫn nền vàng sẵn có. Khối hợp đồng và sheet giữ từ file upload không đổi. File đã lưu đổi màu khi chạy xử lý lại.
 
 **API Endpoints:**
 ```
@@ -1210,7 +1217,7 @@ frontend/src/pages/route-pricing/priceDisplay.ts
 
 **Mục đích:** Biểu phí theo khách: bốc xếp (đồng/tấn), phụ phí giao hàng và chuyển tải (đồng/chuyến). Không thuộc bảng giá tuyến, không ăn kỳ %. Chưa gắn xử lý data giao hàng.
 
-**Data model:** `customer_surcharge_rules` — tên khách, `customer_id` null = mặc định đại lý, loại phí, vùng, khung xe, số nguyên ≥ 0, `start_date` / `end_date`. Migration `056_customer_surcharge_rules.sql`.
+**Data model:** `customer_surcharge_rules` — tên khách, `customer_id` null = mặc định đại lý, loại phí, vùng, khung giá, số nguyên ≥ 0, `start_date` / `end_date`. Migration `056_customer_surcharge_rules.sql`.
 
 **Business rules:** Xem `docs/ba/20260917_customer-surcharges-analysis.md`. Điểm trả thắng đại lý nếu còn rule hiệu lực đúng ngày của loại phí đó. Không khớp rule thì `rate` null, không trả 0. Nhà cung cấp không nằm trên rule. Form và bảng hiện tên nhà cung cấp lúc đọc. Tra cứu có `supplier_code` tùy chọn để tách điểm cùng địa chỉ. Tạo một lần được nhiều tên đại lý, một transaction, cùng bộ số. Xóa cứng từng bản ghi, không mở lại bản ghi cũ; audit chỉ khi xóa thành công. Tra cứu POST `/api/route-pricing/surcharges/lookup` (quyền view). `GET /route-pricing/lookup` vẫn 501.
 
