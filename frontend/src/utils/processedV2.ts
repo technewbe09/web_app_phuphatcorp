@@ -154,7 +154,7 @@ export function detectAllSourceColumns(sheet: ExcelJS.Worksheet): SourceColMappi
   let colO = 15;
   let colP = 16;
   let colQ = 17;
-  let col5Nha = 24; // Cột X cũ
+  let col5Nha = 24; // Cột X cũ khi chưa có GẠO
   let colClf = 19;
   let colVfm = 20;
   let colMcc = 21;
@@ -162,6 +162,7 @@ export function detectAllSourceColumns(sheet: ExcelJS.Worksheet): SourceColMappi
   let colNdfc = 23;
   let colGao: number | null = null;
   let colTaiXe = 26;
+  let found5Nha = false;
 
   for (let r = 1; r <= 3; r++) {
     const row = sheet.getRow(r);
@@ -201,12 +202,18 @@ export function detectAllSourceColumns(sheet: ExcelJS.Worksheet): SourceColMappi
         colTaiXe = colNumber;
       } else if (txt.includes('5 nhà') || txt.includes('5 nha')) {
         col5Nha = colNumber;
+        found5Nha = true;
       }
     });
     if (foundCount > 10) {
       headerRowIdx = r;
       break;
     }
+  }
+
+  // Không thấy header `5 nhà`: file cũ đọc cột 24; file có `GẠO` thì tổng chuyến nằm ngay sau GẠO.
+  if (!found5Nha) {
+    col5Nha = colGao !== null ? colGao + 1 : 24;
   }
 
   return {
@@ -613,7 +620,8 @@ export function generateProcessedV2Sheet(workbook: ExcelJS.Workbook): ExcelJS.Wo
   }
 
   // Update Khung giá from the 5 nhà number copied off Processed.
-  // A missing header still reads column 24. Weight in (2.5, 8] keeps the source khung.
+  // A missing header reads column 24, or the column right after GẠO when that header exists.
+  // Weight in (2.5, 8] keeps the source khung.
   // A plate is large when another trip in this file is over 8 tons or Pallet.
   // A block whose source khung is exactly '≤2.5 tấn' and whose weight is at most
   // 2.5 tons is flagged when that plate is large. The flagged block keeps its khung.

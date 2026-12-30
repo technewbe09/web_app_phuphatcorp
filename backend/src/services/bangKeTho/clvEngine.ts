@@ -1,5 +1,7 @@
 import ExcelJS from 'exceljs';
 import { bangKeThoPricingLookup, resolveClvBook } from './pricingLookup';
+import { applyBangKeSheetChrome } from './sheetChrome';
+import { billingTripKey, sortByTrip, type TripSortFields } from './tripSort';
 
 export interface ClvStats {
   tan_rows: number;
@@ -311,7 +313,7 @@ function writeLineSheet(workbook: ExcelJS.Workbook, name: string, lines: ClvLine
   let tripKey = '';
   lines.forEach((line, index) => {
     const r = index + 3;
-    const key = `${line.truckNo}__${line.invoiceDateIso}`;
+    const key = billingTripKey(line.truckNo, line.invoiceDateIso, line.khungGia);
     const firstOfTrip = key !== tripKey;
     if (firstOfTrip) {
       tripKey = key;
@@ -344,7 +346,7 @@ function writeLineSheet(workbook: ExcelJS.Workbook, name: string, lines: ClvLine
     row.getCell(24).value = { formula: `IF($C${r}=$C${r - 1},0,SUMIF($C:$C,$C${r},$W:$W))` };
     row.getCell(24).numFmt = TON_FMT;
     row.getCell(25).value = {
-      formula: `IF(AND(E${r}=E${r - 1},D${r}=D${r - 1}),0,SUMIFS($W:$W,$D:$D,$D${r},$E:$E,$E${r}))`,
+      formula: `IF(AND(E${r}=E${r - 1},D${r}=D${r - 1},N${r}=N${r - 1}),0,SUMIFS($W:$W,$D:$D,$D${r},$E:$E,$E${r},$N:$N,$N${r}))`,
     };
     row.getCell(25).numFmt = TON_FMT;
     row.getCell(26).value = { formula: firstOfTrip ? `AM${r}` : `Z${tripStart}` };
@@ -380,6 +382,7 @@ function writeLineSheet(workbook: ExcelJS.Workbook, name: string, lines: ClvLine
     writeNum(row.getCell(45), line.gao, TON_FMT);
     paintPartial(row, [8, 9, 10], 13, line);
   });
+  applyBangKeSheetChrome(ws);
 }
 
 interface InvoiceRollup {
@@ -463,9 +466,9 @@ function rollupInvoices(lines: ClvLine[]): InvoiceRollup[] {
   let i = 0;
   while (i < invoices.length) {
     const start = i;
-    const trip = `${invoices[i].truckNo}__${invoices[i].invoiceDateIso}`;
+    const trip = billingTripKey(invoices[i].truckNo, invoices[i].invoiceDateIso, invoices[i].khungGia);
     let tons = 0;
-    while (i < invoices.length && `${invoices[i].truckNo}__${invoices[i].invoiceDateIso}` === trip) {
+    while (i < invoices.length && billingTripKey(invoices[i].truckNo, invoices[i].invoiceDateIso, invoices[i].khungGia) === trip) {
       const key = `${invoices[i].invoiceNo}__${invoices[i].invoiceDateIso}__${invoices[i].truckNo}`;
       tons += groups.get(key)!.reduce((sum, line) => sum + (line.hdNetWeight || 0) / 1000, 0);
       i++;
@@ -520,9 +523,9 @@ function writeCoverSheet(
   let i = 0;
   while (i < invoices.length) {
     const start = i;
-    const trip = `${invoices[i].truckNo}__${invoices[i].invoiceDateIso}`;
+    const trip = billingTripKey(invoices[i].truckNo, invoices[i].invoiceDateIso, invoices[i].khungGia);
     const blockStart = rowIdx;
-    while (i < invoices.length && `${invoices[i].truckNo}__${invoices[i].invoiceDateIso}` === trip) {
+    while (i < invoices.length && billingTripKey(invoices[i].truckNo, invoices[i].invoiceDateIso, invoices[i].khungGia) === trip) {
       const inv = invoices[i];
       const first = i === start;
       const r = rowIdx;
@@ -607,6 +610,19 @@ function writeCoverSheet(
       rowIdx += 1;
     }
   }
+  applyBangKeSheetChrome(ws);
+}
+
+function clvTripFields(line: ClvLine): TripSortFields {
+  return {
+    actualDest: line.actualDest,
+    feeBocXep: line.feeBocXep,
+    truckNo: line.truckNo,
+    dealer: line.dealer,
+    tripDateIso: line.invoiceDateIso,
+    invoiceNo: line.invoiceNo,
+    khungGia: line.khungGia,
+  };
 }
 
 function uniqueInvoices(lines: ClvLine[]): number {
@@ -622,12 +638,18 @@ export async function processClvWorkbook(inputBuffer: Buffer): Promise<ProcessCl
   const lines = readClvLines(source);
   await enrichLines(lines);
 
-  const tanLines = lines.filter((line) => !line.isLe25);
-  const chuyenLines = lines.filter((line) => line.isLe25);
-  const coverTan = tanLines.filter((line) => normSlot(line.slot) !== '');
-  const coverTn = tanLines.filter((line) => normSlot(line.slot) === '');
-  const coverChuyen = chuyenLines.filter((line) => normSlot(line.slot) === 'GST01_CLV HP');
-  const coverUni = chuyenLines.filter((line) => normSlot(line.slot) === 'GST01_VINH TUONG');
+  const tanLines = sortByTrip(lines.filter((line) => !line.isLe25), clvTripFields);
+  const chuyenLines = sortByTrip(lines.filter((line) => line.isLe25), clvTripFields);
+  const coverTan = sortByTrip(tanLines.filter((line) => normSlot(line.slot) !== ''), clvTripFields);
+  const coverTn = sortByTrip(tanLines.filter((line) => normSlot(line.slot) === ''), clvTripFields);
+  const coverChuyen = sortByTrip(
+    chuyenLines.filter((line) => normSlot(line.slot) === 'GST01_CLV HP'),
+    clvTripFields,
+  );
+  const coverUni = sortByTrip(
+    chuyenLines.filter((line) => normSlot(line.slot) === 'GST01_VINH TUONG'),
+    clvTripFields,
+  );
 
   const removeNames = workbook.worksheets
     .filter((ws) => !KEEP_SHEETS.has(ws.name.trim().toLowerCase()))

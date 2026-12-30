@@ -496,6 +496,14 @@ describe('bangKeThoNdMccEngine', () => {
     const mccGoc = outWb.getWorksheet('MCC (goc)')!;
     expect(mccGoc.rowCount).toBe(8);
     expect(mccGoc.getRow(8).getCell(5).value).toBe('TỔNG CỘNG A');
+    expect(mccGoc.getRow(2).height).toBe(32);
+    const headerFill = mccGoc.getRow(2).getCell(1).fill;
+    expect(headerFill && headerFill.type === 'pattern' ? headerFill.fgColor?.argb : undefined).toBe('FFFFFF00');
+    const truckFill = mccGoc.getRow(2).getCell(4).fill;
+    expect(truckFill && truckFill.type === 'pattern' ? truckFill.fgColor?.argb : undefined).toBe('FFE6E0EC');
+    const totalFill = mccGoc.getRow(8).getCell(1).fill;
+    expect(totalFill && totalFill.type === 'pattern' ? totalFill.fgColor?.argb : undefined).toBe('FFF2DCDB');
+    expect(mccGoc.getRow(3).getCell(6).border?.left?.color?.argb).toBe('FFA9A9A9');
     expect(mccGoc.getRow(3).getCell(12).value).toBe('>8-16 tấn');
 
     // Row 3 should have formula for Hóa đơn and Round MT
@@ -567,6 +575,249 @@ describe('bangKeThoNdMccEngine', () => {
     expect(outNcc.getRow(2).getCell(1).value).toBe('2000000007');
     expect(outNcc.getRow(2).getCell(2).value).toBe('MCC');
     expect(outNcc.getRow(3).getCell(1).value).toBe('2000000008');
+  });
+
+  it('sorts MCC-clv trips by actual destination and keeps invoice order inside a trip', async () => {
+    const initCache = jest.spyOn(bangKeThoPricingLookup, 'initCache').mockResolvedValue();
+    const lookupCustomer = jest.spyOn(bangKeThoPricingLookup, 'lookupCustomer').mockImplementation(async (params) => {
+      const places: Record<string, string> = {
+        'Khach Bac': 'Bắc Ninh',
+        'Khach Dong': 'Đồng Nai',
+        'Khach An': 'An Giang',
+        'Khach Small': 'An Giang',
+      };
+      const dest = places[params.tenKhachHang];
+      if (!dest) return null;
+      return {
+        diem_tra_hang: params.tenKhachHang,
+        tuyen_phuong: dest,
+        diem_giao_hang_tinh_phi: dest,
+        customer_id: 1,
+        is_partial_match: false,
+        matched_address: '',
+      };
+    });
+    const lookupRate = jest.spyOn(bangKeThoPricingLookup, 'lookupTransportRate').mockResolvedValue(1000);
+    const lookupFees = jest.spyOn(bangKeThoPricingLookup, 'lookupSurcharges').mockImplementation(async (params) => ({
+      phi_boc_xep: params.tenKhachHang === 'Khach Dong' ? 9000 : 100,
+      phi_chuyen_tai: null,
+      phi_ghep_diem: null,
+    }));
+
+    try {
+      const wb = new ExcelJS.Workbook();
+      const mcc = wb.addWorksheet('MCC');
+      mcc.addRow(FACTORY_HEADERS);
+      const add = (invoice: string, date: string, truck: string, name: string, khung: string) => {
+        const row = new Array(FACTORY_HEADERS.length).fill('');
+        row[0] = '2000000007';
+        row[1] = invoice;
+        row[2] = date;
+        row[3] = truck;
+        row[5] = name;
+        row[6] = name;
+        row[7] = khung;
+        row[16] = 1000;
+        row[22] = 1;
+        row[29] = 'CALOFIC HP';
+        mcc.addRow(row);
+      };
+      add('HD-BAC', '2026-07-02', '51C 20000', 'Khach Bac', '>8-16 tấn');
+      add('HD-DONG', '2026-07-01', '51C 10000', 'Khach Dong', '>8-16 tấn');
+      add('HD-AN', '2026-07-01', '51C 10000', 'Khach An', '>8-16 tấn');
+      add('HD-SMALL', '2026-07-01', '51C 30000', 'Khach Small', '≤2.5 tấn');
+      const ndfc = wb.addWorksheet('NDFC');
+      ndfc.addRow(FACTORY_HEADERS);
+
+      const res = await processNdMccWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+      const outWb = new ExcelJS.Workbook();
+      await outWb.xlsx.load(res.buffer as any);
+      const mccClv = outWb.getWorksheet('MCC-clv')!;
+      expect(mccClv.getRow(3).getCell(2).value).toBe('HD-DONG');
+      expect(mccClv.getRow(4).getCell(2).value).toBe('HD-AN');
+      expect(mccClv.getRow(5).getCell(3).value).toBe('Tổng cộng');
+      expect(mccClv.getRow(6).getCell(2).value).toBe('HD-BAC');
+      expect(mccClv.getRow(4).getCell(17).value).toBe(100);
+
+      const mccGoc = outWb.getWorksheet('MCC (goc)')!;
+      expect(mccGoc.getRow(3).getCell(2).value).toBe('HD-DONG');
+      expect(mccGoc.getRow(4).getCell(2).value).toBe('HD-AN');
+    } finally {
+      initCache.mockRestore();
+      lookupCustomer.mockRestore();
+      lookupRate.mockRestore();
+      lookupFees.mockRestore();
+    }
+  });
+
+  it('bills a different price frame on the same truck and day as its own trip', async () => {
+    const initCache = jest.spyOn(bangKeThoPricingLookup, 'initCache').mockResolvedValue();
+    const lookupCustomer = jest.spyOn(bangKeThoPricingLookup, 'lookupCustomer').mockImplementation(async (params) => ({
+      diem_tra_hang: params.tenKhachHang,
+      tuyen_phuong: params.tenKhachHang === 'Khach Bac' ? 'Bắc Ninh' : 'An Giang',
+      diem_giao_hang_tinh_phi: params.tenKhachHang === 'Khach Bac' ? 'Bắc Ninh' : 'An Giang',
+      customer_id: 1,
+      is_partial_match: false,
+      matched_address: '',
+    }));
+    const lookupRate = jest.spyOn(bangKeThoPricingLookup, 'lookupTransportRate').mockResolvedValue(344000);
+    const lookupFees = jest.spyOn(bangKeThoPricingLookup, 'lookupSurcharges').mockResolvedValue({
+      phi_boc_xep: null,
+      phi_chuyen_tai: null,
+      phi_ghep_diem: null,
+    });
+
+    try {
+      const wb = new ExcelJS.Workbook();
+      const mcc = wb.addWorksheet('MCC');
+      mcc.addRow(FACTORY_HEADERS);
+      const add = (
+        invoice: string,
+        truck: string,
+        name: string,
+        khung: string,
+        hdNet: number,
+        houses: { clf?: number; mcc?: number } = {},
+      ) => {
+        const row = new Array(FACTORY_HEADERS.length).fill('');
+        row[0] = '2000000007';
+        row[1] = invoice;
+        row[2] = '2026-10-12';
+        row[3] = truck;
+        row[5] = name;
+        row[6] = name;
+        row[7] = khung;
+        row[16] = hdNet;
+        row[20] = houses.clf ?? '';
+        row[22] = houses.mcc ?? '';
+        row[29] = 'CALOFIC HP';
+        mcc.addRow(row);
+      };
+      add('00178895', '50E 32401', 'Khach An', '>8-16 tấn', 290, { clf: 9.129, mcc: 0.29 });
+      add('00173912', '50E 32401', 'Khach An', '>8-16 tấn', 1188);
+      add('00178885', '50E 32401', 'Khach An', 'Pallet', 0);
+      add('HD-BAC', '60A 20000', 'Khach Bac', '>8-16 tấn', 1000);
+      const ndfc = wb.addWorksheet('NDFC');
+      ndfc.addRow(FACTORY_HEADERS);
+
+      const res = await processNdMccWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+      const outWb = new ExcelJS.Workbook();
+      await outWb.xlsx.load(res.buffer as any);
+      const mccClv = outWb.getWorksheet('MCC-clv')!;
+      expect(mccClv.getRow(3).getCell(2).value).toBe('00178885');
+      expect(mccClv.getRow(3).getCell(11).value).toBe('Pallet');
+      expect(mccClv.getRow(3).getCell(14).value).toBe(0);
+      expect(mccClv.getRow(3).getCell(16).value).toBe(344000);
+      expect(mccClv.getRow(3).getCell(30).value).toBe('');
+      expect(mccClv.getRow(4).getCell(3).value).toBe('Tổng cộng');
+      expect(mccClv.getRow(5).getCell(2).value).toBe('00178895');
+      expect(mccClv.getRow(5).getCell(11).value).toBe('>8-16 tấn');
+      expect(mccClv.getRow(5).getCell(14).value).toBeCloseTo(1.478, 3);
+      expect(mccClv.getRow(5).getCell(16).value).toBe(344000);
+      expect(mccClv.getRow(5).getCell(30).value).toBe(9.129);
+      expect(mccClv.getRow(5).getCell(32).value).toBe(0.29);
+      expect(mccClv.getRow(6).getCell(2).value).toBe('00173912');
+      expect(mccClv.getRow(6).getCell(14).value).toBe(0);
+      expect(mccClv.getRow(6).getCell(16).value).toBe('');
+      expect(mccClv.getRow(6).getCell(30).value).toBe('');
+      expect(mccClv.getRow(7).getCell(3).value).toBe('Tổng cộng');
+      expect(mccClv.getRow(8).getCell(2).value).toBe('HD-BAC');
+
+      const mccGoc = outWb.getWorksheet('MCC (goc)')!;
+      const tanChuyen = mccGoc.getRow(3).getCell(24).value as { formula: string };
+      expect(tanChuyen.formula).toBe('IF(AND(D3=D2,C3=C2,L3=L2),0,SUMIFS($V:$V,$C:$C,$C3,$D:$D,$D3,$L:$L,$L3))');
+      expect(mccGoc.getRow(3).getCell(2).value).toBe('00178885');
+      expect(mccGoc.getRow(3).getCell(39).value).toBe('');
+      expect(mccGoc.getRow(4).getCell(3).value).toBe('Tổng cộng');
+      expect(mccGoc.getRow(5).getCell(2).value).toBe('00178895');
+      expect(mccGoc.getRow(5).getCell(39).value).toBe(9.129);
+    } finally {
+      initCache.mockRestore();
+      lookupCustomer.mockRestore();
+      lookupRate.mockRestore();
+      lookupFees.mockRestore();
+    }
+  });
+
+  it('keeps a later same-plate invoice 5 nhà on MCC (uni) when that row carries its own house header', async () => {
+    // Bug gốc — cùng biển số, hóa đơn ngày sau mang 5 nhà riêng bị gộp khối nên sheet Uni để trống.
+    // Ngày fix: 2026-11-28
+    const initCache = jest.spyOn(bangKeThoPricingLookup, 'initCache').mockResolvedValue();
+    const lookupCustomer = jest.spyOn(bangKeThoPricingLookup, 'lookupCustomer').mockImplementation(async (params) => ({
+      diem_tra_hang: params.tenKhachHang,
+      tuyen_phuong: 'TP. Hồ Chí Minh - An Hội Tây',
+      diem_giao_hang_tinh_phi: 'Các Phường/Xã khác trực thuộc TP. Hồ Chí Minh',
+      customer_id: 1,
+      is_partial_match: false,
+      matched_address: '',
+    }));
+    const lookupRate = jest.spyOn(bangKeThoPricingLookup, 'lookupTransportRate').mockResolvedValue(1181000);
+    const lookupFees = jest.spyOn(bangKeThoPricingLookup, 'lookupSurcharges').mockResolvedValue({
+      phi_boc_xep: null,
+      phi_chuyen_tai: null,
+      phi_ghep_diem: null,
+    });
+
+    try {
+      const wb = new ExcelJS.Workbook();
+      const mcc = wb.addWorksheet('MCC');
+      mcc.addRow(FACTORY_HEADERS);
+      const add = (
+        invoice: string,
+        date: string,
+        slot: string,
+        hdNet: number,
+        houses: { clf?: number; mcc?: number; ndfc?: number; total?: number } = {},
+      ) => {
+        const row = new Array(FACTORY_HEADERS.length).fill('');
+        row[0] = '2000000007';
+        row[1] = invoice;
+        row[2] = date;
+        row[3] = '50F 08817';
+        row[5] = 'Khach Uni';
+        row[6] = '385 Phan Huy Ich';
+        row[7] = '≤2.5 tấn';
+        row[8] = 'Chuyến';
+        row[16] = hdNet;
+        row[20] = houses.clf ?? '';
+        row[22] = houses.mcc ?? '';
+        row[24] = houses.ndfc ?? '';
+        row[26] = houses.total ?? '';
+        row[29] = slot;
+        mcc.addRow(row);
+      };
+      add('00188955', '2026-10-26', 'CALOFIC HP', 186, { clf: 0.886, mcc: 0.186, ndfc: 0.571, total: 1.703 });
+      add('00188955', '2026-10-26', 'CALOFIC HP', 22);
+      add('00190475', '2026-10-28', 'WH Unidepot', 150, { clf: 0.255, mcc: 0.15, ndfc: 0.316, total: 0.721 });
+      const ndfc = wb.addWorksheet('NDFC');
+      ndfc.addRow(FACTORY_HEADERS);
+
+      const res = await processNdMccWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+      const outWb = new ExcelJS.Workbook();
+      await outWb.xlsx.load(res.buffer as any);
+
+      const uni = outWb.getWorksheet('MCC (uni)')!;
+      const uniRow = uni.getRow(3);
+      expect(uniRow.getCell(2).value).toBe('00190475');
+      expect(uniRow.getCell(29).value).toEqual({ formula: 'SUBTOTAL(9,AD3:AI3)' });
+      expect(uniRow.getCell(30).value).toBe(0.255);
+      expect(uniRow.getCell(32).value).toBe(0.15);
+      expect(uniRow.getCell(34).value).toBe(0.316);
+      expect(uniRow.getCell(15).value).toEqual({ formula: 'AC3' });
+      expect(uniRow.getCell(21).value).toEqual({ formula: 'ROUND(T3/O3*N3,0)' });
+
+      const clv = outWb.getWorksheet('MCC-clv')!;
+      const clvRow = clv.getRow(3);
+      expect(clvRow.getCell(2).value).toBe('00188955');
+      expect(clvRow.getCell(30).value).toBe(0.886);
+      expect(clvRow.getCell(32).value).toBe(0.186);
+      expect(clvRow.getCell(34).value).toBe(0.571);
+    } finally {
+      initCache.mockRestore();
+      lookupCustomer.mockRestore();
+      lookupRate.mockRestore();
+      lookupFees.mockRestore();
+    }
   });
 });
 
@@ -833,19 +1084,44 @@ describe('bangKeThoService.processNdMcc', () => {
     // Invoice HD01 in MCC-clv (Row 3)
     const sumR3 = mccClv.getRow(3);
     expect(sumR3.getCell(2).value).toBe('HD01');
-    expect((sumR3.getCell(15).value as any)?.formula).toBe('AB3');
-    expect((sumR3.getCell(28).value as any)?.formula).toBe('SUBTOTAL(9,AC3:AH3)');
-    expect(sumR3.getCell(29).value).toBe(8.0); // CLF
-    expect(sumR3.getCell(31).value).toBe(3.5); // MCC
-    expect(sumR3.getCell(33).value).toBe(3.5); // NDFC
+    expect(mccClv.getRow(2).getCell(20).value).toBe('ĐƠN GIÁ TỔNG\n(Đồng)');
+    expect(mccClv.getRow(2).getCell(21).value).toBe('Thành tiền\ncheck\n(Đồng)');
+    expect(mccClv.getRow(2).getCell(22).value).toBe('Thành tiền\nhóa đơn\n(Đồng)');
+    expect((sumR3.getCell(15).value as any)?.formula).toBe('AC3');
+    expect((sumR3.getCell(20).value as any)?.formula).toBe('SUM(P3:S3)');
+    expect((sumR3.getCell(21).value as any)?.formula).toBe('ROUND(N3*T3,0)');
+    expect((sumR3.getCell(22).value as any)?.formula).toBe('ROUND(N3*P3,0)');
+    expect(sumR3.getCell(23).value).toBe('');
+    expect(sumR3.getCell(24).value).toBe('');
+    expect(mccClv.getRow(2).getCell(23).value).toBe('');
+    expect(mccClv.getRow(2).getCell(24).value).toBe('');
+    const blankW = mccClv.getRow(2).getCell(23).fill;
+    const blankX = mccClv.getRow(2).getCell(24).fill;
+    expect(blankW && blankW.type === 'pattern' ? blankW.fgColor?.argb : undefined).toBe('FFE6E0EC');
+    expect(blankX && blankX.type === 'pattern' ? blankX.fgColor?.argb : undefined).toBe('FFE6E0EC');
+    expect(sumR3.getCell(27).value).toBe('');
+    expect((sumR3.getCell(29).value as any)?.formula).toBe('SUBTOTAL(9,AD3:AI3)');
+    expect(sumR3.getCell(30).value).toBe(8.0); // CLF
+    expect(sumR3.getCell(32).value).toBe(3.5); // MCC
+    expect(sumR3.getCell(34).value).toBe(3.5); // NDFC
 
     const sumR4 = mccClv.getRow(4);
     expect(sumR4.getCell(2).value).toBe('HD02');
     expect(sumR4.getCell(15).value).toBe('');
-    expect(sumR4.getCell(28).value).toBe('');
+    expect(sumR4.getCell(16).value).toBe('');
+    expect(sumR4.getCell(20).value).toBe('');
+    expect(sumR4.getCell(21).value).toBe('');
+    expect(sumR4.getCell(22).value).toBe('');
+    expect((mccClv.getRow(5).getCell(21).value as any)?.formula).toBe('SUM(U3:U4)');
+    expect((mccClv.getRow(5).getCell(22).value as any)?.formula).toBe('SUM(V3:V4)');
+    expect(mccClv.getRow(5).getCell(20).value).toBeNull();
+    expect((mccClv.getRow(6).getCell(21).value as any)?.formula).toBe('SUM(U3:U5)/2');
+    expect((mccClv.getRow(6).getCell(22).value as any)?.formula).toBe('SUM(V3:V5)/2');
+    expect(outWb.getWorksheet('MCC (uni)')!.getRow(2).getCell(20).value).toBe('ĐƠN GIÁ TỔNG\n(Đồng)');
     expect(sumR4.getCell(29).value).toBe('');
-    expect(sumR4.getCell(31).value).toBe('');
-    expect(sumR4.getCell(33).value).toBe('');
+    expect(sumR4.getCell(30).value).toBe('');
+    expect(sumR4.getCell(32).value).toBe('');
+    expect(sumR4.getCell(34).value).toBe('');
   });
 
   it('converts Khung giá containing Pallet to Pallet with original note on summary sheets (clv, uni, tt) while preserving full bracket on goc sheet', async () => {
@@ -1053,7 +1329,13 @@ describe('bangKeThoService.processNdMcc', () => {
     // Row 14: TỔNG CỘNG B (no intermediate truck total row, direct SUM)
     expect(mccClv.getRow(14).getCell(5).value).toBe('TỔNG CỘNG B');
     expect((mccClv.getRow(14).getCell(13).value as any)?.formula).toBe('SUM(M13:M13)');
-    expect((mccClv.getRow(14).getCell(20).value as any)?.formula).toBe('SUM(T13:T13)');
+    expect((mccClv.getRow(13).getCell(15).value as any)?.formula).toBe('AC13');
+    expect((mccClv.getRow(13).getCell(20).value as any)?.formula).toBe('SUM(P13:S13)');
+    expect((mccClv.getRow(13).getCell(21).value as any)?.formula).toBe('ROUND(N13*T13,0)');
+    expect((mccClv.getRow(13).getCell(22).value as any)?.formula).toBe('ROUND(SUM(P13:S13)/O13*N13,0)');
+    expect(mccClv.getRow(14).getCell(20).value).toBeNull();
+    expect((mccClv.getRow(14).getCell(21).value as any)?.formula).toBe('SUM(U13:U13)');
+    expect((mccClv.getRow(14).getCell(22).value as any)?.formula).toBe('SUM(V13:V13)');
 
     // Also verify MCC (goc) has the same two-table layout
     const mccGoc = outWb.getWorksheet('MCC (goc)')!;

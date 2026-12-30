@@ -376,6 +376,61 @@ test('keeps 5 nhà and Gạo in place and prices the trip from the 5 nhà cell',
   assert.notEqual(fillArgb(v2.getRow(3).getCell(8)), 'FFFFE599');
 });
 
+test('reads trip weight from the column after GẠO when Processed has no 5 nhà header', async () => {
+  const wb = new ExcelJS.Workbook();
+  const sheet = wb.addWorksheet('Processed');
+  sheet.addRow([
+    'Mã nhà cung cấp',
+    'Số hóa đơn',
+    'Ngày hóa đơn',
+    'Số tàu',
+    'Mã khách hàng',
+    'Tên khách hàng',
+    'Địa chỉ giao hàng',
+    'Khung giá',
+    'Đơn vị tính',
+    'Mã hàng hóa',
+    'Tên hàng hóa (Vie)',
+    'Tên hàng hóa (En)',
+    'Mã liên hệ giao hàng',
+    'Mã DVT',
+    'Số lượng (DVT bán hàng)',
+    'SP Trọng lượng net',
+    'HĐ Trọng lượng (Net)',
+    'Round(MT)',
+    'CLF',
+    'VFM',
+    'MCC',
+    'CLV',
+    'NDFC',
+    'GẠO',
+    '',
+    '',
+    'Tài xế',
+  ]);
+  const data = Array(27).fill(null);
+  data[0] = '2000000007';
+  data[1] = 'GAO1';
+  data[2] = '08/07/2026';
+  data[3] = '50E 40746';
+  data[7] = '≤2.5 tấn';
+  data[8] = 'Chuyến';
+  data[17] = 0.4;
+  data[23] = 0.4;
+  data[24] = 9.2;
+  sheet.addRow(data);
+  const sep = Array(27).fill(null);
+  sep[17] = 9.2;
+  sep[24] = 9.2;
+  sep[25] = 9.2;
+  sheet.addRow(sep);
+
+  const v2 = generateProcessedV2Sheet(wb);
+  assert.equal(v2.getRow(2).getCell(24).value, 'GẠO');
+  assert.equal(v2.getRow(3).getCell(8).value, '>8-16 tấn');
+  assert.equal(fillArgb(v2.getRow(3).getCell(8)), 'FFFFE599');
+});
+
 test('rewrites an unwarned pallet plate from the light label to Pallet', async () => {
   const wb = new ExcelJS.Workbook();
   addProcessed(wb, [

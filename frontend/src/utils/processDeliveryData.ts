@@ -111,6 +111,7 @@ const FACTORY_BY_NCC: Record<string, string> = {
   '2100000002': 'VFM',
   '2000000007': 'MCC',
   '2000000008': 'NDFC',
+  'VP': 'VP',
 };
 
 function getFactory(maNcc: string): string {
@@ -233,6 +234,7 @@ const OUTPUT_HEADERS = [
   'MCC',
   'CLV',
   'NDFC',
+  'GẠO',
   '',
   '',
   'Tài xế',
@@ -256,7 +258,7 @@ const OUTPUT_HEADERS = [
   'Tuyến lên hóa đơn',
 ];
 
-// ─── Factory sheet headers (45 cols) ──────────────────────────────────────────
+// ─── Factory sheet headers (46 cols). Một cột trống sau GẠO (Excel AA). ──────
 const FACTORY_OUTPUT_HEADERS = [
   'Mã nhà cung cấp',       // 0
   'Số hóa đơn',            // 1
@@ -283,8 +285,8 @@ const FACTORY_OUTPUT_HEADERS = [
   'MCC',                   // 22
   'CLV',                   // 23
   'NDFC',                  // 24
-  '',                      // 25
-  '',                      // 26
+  'GẠO',                   // 25
+  '',                      // 26 Excel AA — tổng chuyến
   'Tài xế',                // 27
   'Thông tin bổ sung',     // 28
   'Slot',                  // 29
@@ -333,8 +335,8 @@ const COL_WIDTHS_FACTORY: { wch: number }[] = [
   { wch: 10 },  // 22 MCC
   { wch: 10 },  // 23 CLV
   { wch: 10 },  // 24 NDFC
-  { wch: 12 },  // 25 Col1 (tổng đầu khối)
-  { wch: 12 },  // 26 Col2 (tổng tất cả dòng)
+  { wch: 10 },  // 25 GẠO
+  { wch: 12 },  // 26 Excel AA — tổng chuyến
   { wch: 20 },  // 27 Tài xế
   { wch: 20 },  // 28 Thông tin bổ sung
   { wch: 15 },  // 29 Slot
@@ -380,6 +382,7 @@ const COL_WIDTHS = [
   { wch: 10 },  // MCC
   { wch: 10 },  // CLV
   { wch: 10 },  // NDFC
+  { wch: 10 },  // GẠO
   { wch: 12 },  // Col1 (tổng đầu khối)
   { wch: 12 },  // Col2 (tổng tất cả dòng)
   { wch: 20 },  // Tài xế
@@ -418,11 +421,12 @@ const PROCESSED_NUMBER_COLS: Record<number, string> = {
   20: NUM_FMT_DECIMAL,   // MCC
   21: NUM_FMT_DECIMAL,   // CLV
   22: NUM_FMT_DECIMAL,   // NDFC
-  23: NUM_FMT_DECIMAL,   // Col1
-  24: NUM_FMT_DECIMAL,   // Col2
+  23: NUM_FMT_DECIMAL,   // GẠO
+  24: NUM_FMT_DECIMAL,   // Col1
+  25: NUM_FMT_DECIMAL,   // Col2
 };
 
-// Factory sheets (45 cols)
+// Factory sheets (46 cols)
 const FACTORY_NUMBER_COLS: Record<number, string> = {
   14: NUM_FMT_THOUSAND,  // Số lượng
   15: NUM_FMT_DECIMAL,   // SP Trọng lượng
@@ -437,8 +441,8 @@ const FACTORY_NUMBER_COLS: Record<number, string> = {
   22: NUM_FMT_DECIMAL,   // MCC
   23: NUM_FMT_DECIMAL,   // CLV
   24: NUM_FMT_DECIMAL,   // NDFC
-  25: NUM_FMT_DECIMAL,   // Col1
-  26: NUM_FMT_DECIMAL,   // Col2
+  25: NUM_FMT_DECIMAL,   // GẠO
+  26: NUM_FMT_DECIMAL,   // Excel AA — tổng chuyến
 };
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -574,8 +578,8 @@ export function cell(row: RawRow, index: number): string {
 
 /**
  * Map a source row to an output row array.
- * factoryVals: { CLF, VFM, MCC, CLV, NDFC } — value for the row's factory col,
- *   '' for inactive factory cols.
+ * factoryVals: { CLF, VFM, MCC, CLV, NDFC, VP } — value for the row's factory col,
+ *   '' for inactive factory cols. VP is written to the GẠO column.
  */
 function getKhungGia(groupRoundMTTotal: number, soTauXe: string): string {
   const normalizedSoTauXe = soTauXe.trim();
@@ -622,6 +626,7 @@ function mapRowToOutput(row: RawRow, factoryVals: Record<string, string | number
     factoryVals['MCC'],
     factoryVals['CLV'],
     factoryVals['NDFC'],
+    factoryVals['VP'],
     isFirstInGroup ? groupRoundMTTotal : 0,
     groupRoundMTTotal,
     cell(row, COL.TAI_XE),
@@ -1008,14 +1013,14 @@ export async function processDeliveryDataFromRows(
   const separatorRowIndices = new Set<number>();
 
   // Per-factory sheet data: header + data rows + separator row tracking
-  const FACTORY_NAMES = ['CLF', 'VFM', 'MCC', 'CLV', 'NDFC'] as const;
+  const FACTORY_NAMES = ['CLF', 'VFM', 'MCC', 'CLV', 'NDFC', 'VP'] as const;
   type FactoryName = typeof FACTORY_NAMES[number];
   const factorySheetRows: Record<FactoryName, (string | number)[][]> = {
     CLF: [FACTORY_OUTPUT_HEADERS], VFM: [FACTORY_OUTPUT_HEADERS], MCC: [FACTORY_OUTPUT_HEADERS],
-    CLV: [FACTORY_OUTPUT_HEADERS], NDFC: [FACTORY_OUTPUT_HEADERS],
+    CLV: [FACTORY_OUTPUT_HEADERS], NDFC: [FACTORY_OUTPUT_HEADERS], VP: [FACTORY_OUTPUT_HEADERS],
   };
   const factorySeparatorRowIndices: Record<FactoryName, Set<number>> = {
-    CLF: new Set(), VFM: new Set(), MCC: new Set(), CLV: new Set(), NDFC: new Set(),
+    CLF: new Set(), VFM: new Set(), MCC: new Set(), CLV: new Set(), NDFC: new Set(), VP: new Set(),
   };
 
   const allDates: string[] = [];
@@ -1036,7 +1041,7 @@ export async function processDeliveryDataFromRows(
     const invoiceFactorySeen = new Set<string>();
 
     let groupRoundMTSum = 0;
-    const groupFactorySums: Record<string, number> = { CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0 };
+    const groupFactorySums: Record<string, number> = { CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0, VP: 0 };
 
     const groupRoundMTTotal = group.rows.reduce((sum, row) => {
       const roundMT = Math.round((Number(row[COL.HD_TRONG_LUONG]) || 0) / 1000 * 1000) / 1000;
@@ -1045,22 +1050,23 @@ export async function processDeliveryDataFromRows(
 
     // Track per-factory group sums and row counts for sheet con separator rows
     const factoryGroupRoundMTSums: Record<FactoryName, number> = {
-      CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0,
+      CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0, VP: 0,
     };
     const factoryGroupFactorySums: Record<FactoryName, Record<string, number>> = {
-      CLF: { CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0 },
-      VFM: { CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0 },
-      MCC: { CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0 },
-      CLV: { CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0 },
-      NDFC: { CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0 },
+      CLF: { CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0, VP: 0 },
+      VFM: { CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0, VP: 0 },
+      MCC: { CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0, VP: 0 },
+      CLV: { CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0, VP: 0 },
+      NDFC: { CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0, VP: 0 },
+      VP: { CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0, VP: 0 },
     };
     // Track if each factory sheet has any data row in this group (for conditional separator)
     const factoryGroupHasRows: Record<FactoryName, boolean> = {
-      CLF: false, VFM: false, MCC: false, CLV: false, NDFC: false,
+      CLF: false, VFM: false, MCC: false, CLV: false, NDFC: false, VP: false,
     };
     // Track row index within each factory's group (to detect first row of group in factory sheet)
     const factoryGroupRowIndex: Record<FactoryName, number> = {
-      CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0,
+      CLF: 0, VFM: 0, MCC: 0, CLV: 0, NDFC: 0, VP: 0,
     };
 
     group.rows.forEach((row, groupRowIndex) => {
@@ -1071,7 +1077,7 @@ export async function processDeliveryDataFromRows(
       if (isFirstForFactory) invoiceFactorySeen.add(seenKey);
 
       const factoryVals: Record<string, string | number> = {
-        CLF: '', VFM: '', MCC: '', CLV: '', NDFC: '',
+        CLF: '', VFM: '', MCC: '', CLV: '', NDFC: '', VP: '',
       };
       const factorySum = invoiceFactorySums.get(seenKey)!;
       factoryVals[currentFactory] = isFirstForFactory ? factorySum : 0;
@@ -1104,15 +1110,15 @@ export async function processDeliveryDataFromRows(
       factorySheetRows[currentFactory].push(outputRow);
     });
 
-    // ── Build factory sheet rows (41 cols, layout theo FACTORY_OUTPUT_HEADERS) ─
+    // ── Build factory sheet rows (46 cols, layout theo FACTORY_OUTPUT_HEADERS) ─
     // Thực hiện sau khi scan xong toàn bộ group để biết đủ factoryGroupRoundMTSums.
-    // Factory row layout (41 cols):
-    //   0-15: giống Process (Mã NCC → Round(MT))
-    //   16: Tấn/ Chuyến  ← chỉ dòng đầu khối
-    //   17: Tấn/ Hóa đơn ← chỉ dòng đầu invoice
-    //   18-22: CLF/VFM/MCC/CLV/NDFC  ← dòng đầu khối = group sums; còn lại = invoice-level
-    //   23-24: Col1/Col2 (tổng đầu khối / tổng tất cả dòng)
-    //   25-40: metadata (Tài xế, Thông tin BS, ...)
+    // Factory row layout (46 cols):
+    //   0-17: giống Process (Mã NCC → Round(MT))
+    //   18: Tấn/ Hóa đơn ← chỉ dòng đầu invoice
+    //   19: Tấn/ Chuyến  ← chỉ dòng đầu khối
+    //   20-25: CLF/VFM/MCC/CLV/NDFC/GẠO  ← dòng đầu khối = group sums; còn lại = invoice-level
+    //   26: Excel AA — tổng chuyến, chỉ dòng đầu khối
+    //   27-45: metadata (Tài xế, Thông tin BS, ...)
     FACTORY_NAMES.forEach((factory) => {
       if (!factoryGroupHasRows[factory]) return;
 
@@ -1123,7 +1129,7 @@ export async function processDeliveryDataFromRows(
       const invoiceSeenForFactory = new Set<string>();
 
       for (let i = groupStartIdx; i < sheetLen; i++) {
-        // processRow = outputRow được push trước đó (39 cols, layout Process)
+        // processRow = outputRow được push trước đó (45 cols, layout Process)
         const processRow = factorySheetRows[factory][i] as (string | number)[];
 
         const isFirstRowOfGroup = (i === groupStartIdx);
@@ -1142,12 +1148,13 @@ export async function processDeliveryDataFromRows(
           ? factoryGroupRoundMTSums[factory]
           : '';
 
-        // CLF/VFM/MCC/CLV/NDFC: chỉ hiển thị ở dòng đầu khối, các dòng khác để trống
+        // CLF/VFM/MCC/CLV/NDFC/GẠO: chỉ hiển thị ở dòng đầu khối, các dòng khác để trống
         const clf  = isFirstRowOfGroup ? (groupFactorySums['CLF']  || '') : '';
         const vfm  = isFirstRowOfGroup ? (groupFactorySums['VFM']  || '') : '';
         const mcc  = isFirstRowOfGroup ? (groupFactorySums['MCC']  || '') : '';
         const clv  = isFirstRowOfGroup ? (groupFactorySums['CLV']  || '') : '';
         const ndfc = isFirstRowOfGroup ? (groupFactorySums['NDFC'] || '') : '';
+        const gao  = isFirstRowOfGroup ? (groupFactorySums['VP']   || '') : '';
 
         // Build factory row: cols 0-6 (giống Process), 7-8 (Khung giá, Đơn vị tính), 9-17 (Mã HH → Round(MT)), 18-45
         const factoryRow: (string | number)[] = [
@@ -1175,35 +1182,35 @@ export async function processDeliveryDataFromRows(
           // 18-19: Tấn/ Hóa đơn, Tấn/ Chuyến
           tanHoaDon,      // Tấn/ Hóa đơn
           tanChuyen,      // Tấn/ Chuyến
-          // 20-24: CLF/VFM/MCC/CLV/NDFC
+          // 20-25: CLF/VFM/MCC/CLV/NDFC/GẠO
           clf,
           vfm,
           mcc,
           clv,
           ndfc,
-          // 25-26: Col1/Col2 (từ processRow[23-24])
-          isFirstRowOfGroup ? processRow[23] : '', // Col1 (tổng đầu khối — blank trên non-first rows)
-          isFirstRowOfGroup ? processRow[24] : '', // Col2 (blank trên non-first rows)
-          // 27-42: metadata (từ processRow[25-40])
-          processRow[25], // Tài xế
-          processRow[26], // Thông tin bổ sung
-          processRow[27], // Slot
-          processRow[28], // Diễn giải
-          processRow[29], // Channel
-          processRow[30], // SubChannel
-          processRow[31], // SlotNo
-          processRow[32], // user tạo HĐ
-          processRow[33], // User tạo PXK
-          processRow[34], // PO number
-          processRow[35], // Warehouse No
-          processRow[36], // Warehouse Name
-          processRow[37], // Phiếu XK
-          processRow[38], // Chứng từ ghi sổ
-          processRow[39], // Số seri
-          processRow[40], // Loại hàng
-          processRow[41], // Tuyến cũ
-          processRow[42], // Tuyến mới
-          processRow[43], // Tuyến lên hóa đơn
+          gao,
+          // 26: Excel AA — tổng chuyến (Processed Col2), chỉ dòng đầu khối
+          isFirstRowOfGroup ? processRow[25] : '',
+          // 27-45: metadata (từ processRow[26-44])
+          processRow[26], // Tài xế
+          processRow[27], // Thông tin bổ sung
+          processRow[28], // Slot
+          processRow[29], // Diễn giải
+          processRow[30], // Channel
+          processRow[31], // SubChannel
+          processRow[32], // SlotNo
+          processRow[33], // user tạo HĐ
+          processRow[34], // User tạo PXK
+          processRow[35], // PO number
+          processRow[36], // Warehouse No
+          processRow[37], // Warehouse Name
+          processRow[38], // Phiếu XK
+          processRow[39], // Chứng từ ghi sổ
+          processRow[40], // Số seri
+          processRow[41], // Loại hàng
+          processRow[42], // Tuyến cũ
+          processRow[43], // Tuyến mới
+          processRow[44], // Tuyến lên hóa đơn
         ];
 
         factorySheetRows[factory][i] = factoryRow;
@@ -1220,8 +1227,9 @@ export async function processDeliveryDataFromRows(
       separatorRow[20] = groupFactorySums['MCC'] || '';
       separatorRow[21] = groupFactorySums['CLV'] || '';
       separatorRow[22] = groupFactorySums['NDFC'] || '';
-      separatorRow[23] = groupRoundMTSum;
+      separatorRow[23] = groupFactorySums['VP'] || '';
       separatorRow[24] = groupRoundMTSum;
+      separatorRow[25] = groupRoundMTSum;
       separatorRowIndices.add(outputRows.length);
       outputRows.push(separatorRow);
 
@@ -1229,7 +1237,7 @@ export async function processDeliveryDataFromRows(
       // Factory separator rows: 46 cols, indices theo FACTORY_OUTPUT_HEADERS
       // col 17: Round(MT) sum, col 7-8: empty (Khung giá & Đơn vị tính blank on separator)
       // col 18-19: empty (Tấn/ Hóa đơn & Tấn/ Chuyến blank on separator)
-      // col 20-24: CLF/VFM/MCC/CLV/NDFC empty, col 25-26: Col1/Col2
+      // col 20-25: CLF/VFM/MCC/CLV/NDFC/GẠO empty, col 26: tổng chuyến
       FACTORY_NAMES.forEach((factory) => {
         if (factoryGroupHasRows[factory]) {
           const fSeparatorRow: (string | number)[] = new Array(FACTORY_OUTPUT_HEADERS.length).fill('');
@@ -1238,8 +1246,7 @@ export async function processDeliveryDataFromRows(
           // col 7 (Khung giá): để trống trên separator row
           // col 8 (Đơn vị tính): để trống trên separator row
           // col 18-19 (Tấn/ Hóa đơn, Tấn/ Chuyến): để trống trên separator row
-          // Các cột CLF/VFM/MCC/CLV/NDFC: để trống trên separator row
-          fSeparatorRow[25] = fRoundMTSum;
+          // Các cột CLF/VFM/MCC/CLV/NDFC/GẠO: để trống trên separator row
           fSeparatorRow[26] = fRoundMTSum;
           factorySeparatorRowIndices[factory].add(factorySheetRows[factory].length);
           factorySheetRows[factory].push(fSeparatorRow);
@@ -1323,9 +1330,9 @@ export async function processDeliveryDataFromRows(
     });
   }
 
-  // Column indices (0-based) for CLF/VFM/MCC/CLV/NDFC headers in each sheet type
-  const PROCESSED_GREEN_HEADER_COLS = new Set([18, 19, 20, 21, 22]); // CLF=18, VFM=19, MCC=20, CLV=21, NDFC=22
-  const FACTORY_GREEN_HEADER_COLS   = new Set([20, 21, 22, 23, 24]); // CLF=20, VFM=21, MCC=22, CLV=23, NDFC=24
+  // Column indices (0-based) for CLF/VFM/MCC/CLV/NDFC/GẠO headers in each sheet type
+  const PROCESSED_GREEN_HEADER_COLS = new Set([18, 19, 20, 21, 22, 23]); // CLF=18, VFM=19, MCC=20, CLV=21, NDFC=22, GẠO=23
+  const FACTORY_GREEN_HEADER_COLS   = new Set([20, 21, 22, 23, 24, 25]); // CLF=20, VFM=21, MCC=22, CLV=23, NDFC=24, GẠO=25
 
   /** Helper: write rows into a worksheet with header + separator styling */
   function writeSheetRows(
@@ -1386,7 +1393,7 @@ export async function processDeliveryDataFromRows(
   // Thêm sheet "Processed v2" ngay sau sheet "Processed"
   generateProcessedV2Sheet(outWb);
 
-  // Add per-factory sheets (CLF, VFM, MCC, CLV, NDFC) with factory-specific col widths
+  // Add per-factory sheets (CLF, VFM, MCC, CLV, NDFC, VP) with factory-specific col widths
   FACTORY_NAMES.forEach((factory) => {
     const factoryWs = outWb.addWorksheet(factory);
     writeSheetRows(factoryWs, factorySheetRows[factory], factorySeparatorRowIndices[factory], COL_WIDTHS_FACTORY, true);

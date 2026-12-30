@@ -6,7 +6,7 @@
 
 ## Unit
 
-- [x] Rule chỉ vùng chồng rule chỉ khung xe thì `conditionsConflict` = true
+- [x] Rule chỉ vùng chồng rule chỉ khung giá thì `conditionsConflict` = true
 - [x] Rule cụ thể hơn được sống cùng wildcard
 - [x] `pickFee` lấy đơn giá 0, không coi là thiếu rule
 - [x] Không khớp vùng thì `NO_RULE`, rate null
@@ -27,7 +27,7 @@ Full suite: 147 passed.
 
 - [x] Route `/route-pricing/surcharges` và mục menu không gắn `priceBookId`
 - [x] Form thêm có combobox tên, radio phạm vi, đơn vị read-only
-- [x] Tra cứu là text tự do, vùng và khung xe bắt buộc, mã nhà cung cấp không bắt buộc
+- [x] Tra cứu là text tự do, vùng và khung giá bắt buộc, mã nhà cung cấp không bắt buộc
 - [x] Ngừng là modal, không `window.confirm`
 - [x] Bảng khách bỏ cột bốc xếp; tên là link khi có quyền giá cước
 - [x] Form và upload khách không gửi `boc_xep`
