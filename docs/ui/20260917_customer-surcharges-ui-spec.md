@@ -30,10 +30,10 @@
 Sidebar → Quản lý giá cước vận tải → Phụ phí giao hàng
   → Trang danh sách (skeleton → bảng, mặc định chỉ dòng đang mở)
   → User manage bấm “Thêm phụ phí”
-  → Modal: tick một hoặc nhiều tên khách, loại phí, vùng, khung xe, số tiền, ngày bắt đầu
+  → Modal: tick một hoặc nhiều tên khách, loại phí, vùng, khung giá, số tiền, ngày bắt đầu
   → Lưu → toast thành công → modal đóng → phụ phí mới trên bảng
   → Bấm “Tra cứu”
-  → Nhập đúng tên, địa chỉ, vùng, khung xe, ngày
+  → Nhập đúng tên, địa chỉ, vùng, khung giá, ngày
   → Thấy điểm khớp (nếu có) và ba dòng kết quả, đơn giá không bị nhân với tấn
 ```
 
@@ -51,7 +51,7 @@ Thêm phụ phí → tick đúng một tên khách → chọn “Chi nhánh cụ
 
 ```
 Dòng đang mở → Đổi giá
-  → Số tiền và ngày bắt đầu sửa được. Loại phí, vùng, khung xe, khách chỉ đọc
+  → Số tiền và ngày bắt đầu sửa được. Loại phí, vùng, khung giá, khách chỉ đọc
   → Ngày mới sau ngày bắt đầu cũ → Lưu
   → Dòng cũ biến khỏi bộ lọc “Đang mở”. Bộ lọc “Tất cả” thấy dòng cũ đã đóng và dòng mới
 ```
@@ -99,10 +99,10 @@ Dòng đang mở → Đổi giá
 │ h1 Phụ phí giao hàng                          [Tra cứu] [Thêm]       │
 │ Giá theo khách. Không nằm trên bảng giá tuyến.                       │
 ├──────────────────────────────────────────────────────────────────────┤
-│ [Tên khách hàng ▾] [Loại phí ▾] [Vùng ▾] [Khung xe ▾] [Trạng thái ▾] │
+│ [Tên khách hàng ▾] [Loại phí ▾] [Vùng ▾] [Khung giá ▾] [Trạng thái ▾] │
 ├──────────────────────────────────────────────────────────────────────┤
 │ DataGrid: Khách (ghim, kèm Điểm trả hàng) | Phạm vi |             │
-│ Loại phí | Vùng | Khung xe | Đơn giá | Hiệu lực từ | [Đến]      │
+│ Loại phí | Vùng | Khung giá | Đơn giá | Hiệu lực từ | [Đến]      │
 │                                                    [✎][⊘][⌫]      │
 ├──────────────────────────────────────────────────────────────────────┤
 │ Phân trang 50 (footer của DataGrid)                                  │
@@ -117,7 +117,7 @@ Tiêu đề cột đơn giá là “Đơn giá”, không kèm đơn vị tiền
 
 Cột ngày trên lưới là “Hiệu lực từ”. Lọc Đang mở thì không có cột Đến. Lọc Đã đóng hoặc Tất cả thì thêm cột Đến; dòng chưa ngừng hiện “—”. Form và hộp thoại ngừng vẫn dùng “Ngày bắt đầu” / “Ngày ngừng”.
 
-Vùng trống trên rule hiện “Mọi vùng”. Khung xe trống hiện “Mọi khung xe”.
+Vùng trống trên rule hiện “Mọi vùng”. Khung giá trống hiện “Mọi khung giá”.
 
 Phạm vi: “Đại lý” nếu `customer_id` null, ngược lại “Điểm trả”.
 
@@ -178,8 +178,8 @@ Xóa cứng từng phụ phí, có confirm. Không sửa số tiền ngay trên 
 │ Loại phí *                                  │
 │ [Bốc xếp | Phụ phí giao hàng | Chuyển tải]  │
 │                                             │
-│ Vùng                    Khung xe            │
-│ [Mọi vùng ▾]            [Mọi khung xe ▾]    │
+│ Vùng                    Khung giá            │
+│ [Mọi vùng ▾]            [Mọi khung giá ▾]    │
 │                                             │
 │ Đơn giá (đồng) *        Ngày bắt đầu *      │
 │ [0              ]       [date            ]  │
@@ -249,7 +249,7 @@ Nội dung: “Bỏ thay đổi?”. Nút “Ở lại” và “Bỏ”. Không
 **Mở khi:** Đổi giá trên dòng đang mở  
 **Role:** manage
 
-Cùng field Screen 2. Khách, phạm vi, điểm, loại phí, vùng, khung xe là text đọc, không phải input. Điểm đọc bằng cùng chuỗi option: `tên nhà cung cấp - điểm trả (địa chỉ)`, hoặc mã nếu không có tên, hoặc chỉ `điểm trả (địa chỉ)`. Chỉ Đơn giá và Ngày bắt đầu sửa được.
+Cùng field Screen 2. Khách, phạm vi, điểm, loại phí, vùng, khung giá là text đọc, không phải input. Điểm đọc bằng cùng chuỗi option: `tên nhà cung cấp - điểm trả (địa chỉ)`, hoặc mã nếu không có tên, hoặc chỉ `điểm trả (địa chỉ)`. Chỉ Đơn giá và Ngày bắt đầu sửa được.
 
 Ngày bắt đầu prefill trống, không prefill ngày cũ. Helper: “Ngày mới phải sau {ngày bắt đầu hiện tại}.”
 
@@ -267,7 +267,7 @@ Không có nút Đổi giá trên dòng đã đóng.
 
 ```
 Ngừng phụ phí này?
-{Khách} · {loại phí} · {vùng hoặc Mọi vùng} · {khung xe hoặc Mọi khung xe}
+{Khách} · {loại phí} · {vùng hoặc Mọi vùng} · {khung giá hoặc Mọi khung giá}
 Đơn giá {số}
 
 Ngày ngừng *   [date, mặc định hôm nay]
@@ -350,7 +350,7 @@ Thành công: toast “Đã xóa phụ phí”, refresh list. 404: toast, không
 │ Mã nhà cung cấp                              │
 │ [text, không bắt buộc, spellCheck off     ]  │
 │                                              │
-│ Vùng *          Khung xe *       Ngày *      │
+│ Vùng *          Khung giá *       Ngày *      │
 │ [Nội thành ▾]   [≤2.5 tấn ▾]     [date]      │
 │                                              │
 │ [Tra cứu]                                    │
@@ -366,7 +366,7 @@ Thành công: toast “Đã xóa phụ phí”, refresh list. 404: toast, không
 └──────────────────────────────────────────────┘
 ```
 
-Vùng và khung xe trên tra cứu bắt buộc, không có “Mọi…”. Ngày mặc định hôm nay.
+Vùng và khung giá trên tra cứu bắt buộc, không có “Mọi…”. Ngày mặc định hôm nay.
 
 Ô mã nhà cung cấp không bắt buộc. `name="supplier_code"`, `autocomplete="off"`, `spellCheck={false}`, `translate="no"`. Placeholder “VD: 2000000007…”. Để trống hoặc chỉ khoảng trắng thì không gửi mã. Không phải combobox. Không gắn tra cứu này vào xử lý data giao hàng.
 
@@ -454,7 +454,7 @@ Không đọc cột bốc xếp. Không đưa `boc_xep` vào payload. File Excel
 | Ngày đổi giá không sau ngày cũ | Inline | Submit | “Chọn ngày sau ngày bắt đầu hiện tại” |
 | Ngày ngừng trước ngày bắt đầu | Inline | Submit | “Ngày ngừng không được trước ngày bắt đầu” |
 | Tên không có trong danh sách (form thêm) | Inline | Submit | “Chọn khách đang có trong danh sách” |
-| Tra cứu thiếu vùng hoặc khung xe | Inline | Submit | “Chọn vùng” / “Chọn khung xe” |
+| Tra cứu thiếu vùng hoặc khung giá | Inline | Submit | “Chọn vùng” / “Chọn khung giá” |
 | `POINT_WITHOUT_ADDRESS` | Toast | Sau submit | “Điểm này không có địa chỉ giao hàng” |
 | `POINT_NAME_MISMATCH` | Toast | Sau submit | “Điểm trả không thuộc khách đã chọn” |
 | `CUSTOMER_NAME_UNKNOWN` | Trong form thêm, theo tên | Sau submit tạo | “Tên không còn trong khách đang hoạt động” |
@@ -502,7 +502,7 @@ customerSurcharges.field.point = "Điểm trả hàng"
 customerSurcharges.field.branch = "Chi nhánh"
 customerSurcharges.field.feeType = "Loại phí"
 customerSurcharges.field.zone = "Vùng"
-customerSurcharges.field.vehicleClass = "Khung xe"
+customerSurcharges.field.vehicleClass = "Khung giá"
 customerSurcharges.field.amount = "Đơn giá (đồng)"
 customerSurcharges.field.startDate = "Ngày bắt đầu"
 customerSurcharges.field.endDate = "Ngày ngừng"
@@ -518,7 +518,7 @@ customerSurcharges.fee.chuyen_tai = "Chuyển tải"
 customerSurcharges.zone.any = "Mọi vùng"
 customerSurcharges.zone.noi_thanh = "Nội thành"
 customerSurcharges.zone.tinh = "Tỉnh"
-customerSurcharges.vehicle.any = "Mọi khung xe"
+customerSurcharges.vehicle.any = "Mọi khung giá"
 customerSurcharges.vehicle.le_2_5 = "≤2.5 tấn"
 customerSurcharges.vehicle.gt_8_16 = ">8-16 tấn"
 customerSurcharges.vehicle.gt_16_23 = ">16-23 tấn"
@@ -569,7 +569,7 @@ customerSurcharges.validation.replaceDate = "Chọn ngày sau ngày bắt đầu
 customerSurcharges.validation.stopDate = "Ngày ngừng không được trước ngày bắt đầu"
 customerSurcharges.validation.customer = "Chọn khách đang có trong danh sách"
 customerSurcharges.validation.zone = "Chọn vùng"
-customerSurcharges.validation.vehicle = "Chọn khung xe"
+customerSurcharges.validation.vehicle = "Chọn khung giá"
 ```
 
 Tiếng Anh cùng key, câu ngắn. Không hardcode chuỗi trong component.

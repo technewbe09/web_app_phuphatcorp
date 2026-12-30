@@ -1,5 +1,7 @@
 import ExcelJS from 'exceljs';
 import { bangKeThoPricingLookup, resolveClfBook } from './pricingLookup';
+import { applyBangKeSheetChrome } from './sheetChrome';
+import { billingTripKey, sortByTrip, type TripSortFields } from './tripSort';
 
 export interface ClfStats {
   sthi_rows: number;
@@ -335,7 +337,7 @@ function writeRichLine(
   let tripKey = '';
   lines.forEach((line, index) => {
     const r = index + 3;
-    const key = `${line.truckNo}__${line.invoiceDateIso}`;
+    const key = billingTripKey(line.truckNo, line.invoiceDateIso, line.khungGia);
     const firstOfTrip = key !== tripKey;
     if (firstOfTrip) {
       tripKey = key;
@@ -372,7 +374,7 @@ function writeRichLine(
     row.getCell(24).value = { formula: `IF($C${r}=$C${r - 1},0,SUMIF($C:$C,$C${r},$W:$W))` };
     row.getCell(24).numFmt = TON_FMT;
     row.getCell(25).value = {
-      formula: `IF(AND(E${r}=E${r - 1},D${r}=D${r - 1}),0,SUMIFS($W:$W,$D:$D,$D${r},$E:$E,$E${r}))`,
+      formula: `IF(AND(E${r}=E${r - 1},D${r}=D${r - 1},N${r}=N${r - 1}),0,SUMIFS($W:$W,$D:$D,$D${r},$E:$E,$E${r},$N:$N,$N${r}))`,
     };
     row.getCell(25).numFmt = TON_FMT;
     const fiveLetter = colLetter(fiveCol);
@@ -414,6 +416,7 @@ function writeRichLine(
     writeHouses(row, houseCol, line);
     paintPartial(row, [8, 9, 10], 13, line);
   });
+  applyBangKeSheetChrome(ws);
 }
 
 function colLetter(col: number): string {
@@ -439,7 +442,7 @@ function writeNppLine(workbook: ExcelJS.Workbook, lines: ClfLine[]): void {
   let tripKey = '';
   lines.forEach((line, index) => {
     const r = index + 3;
-    const key = `${line.truckNo}__${line.invoiceDateIso}`;
+    const key = billingTripKey(line.truckNo, line.invoiceDateIso, line.khungGia);
     const firstOfTrip = key !== tripKey;
     if (firstOfTrip) tripKey = key;
     const row = ws.getRow(r);
@@ -461,7 +464,7 @@ function writeNppLine(workbook: ExcelJS.Workbook, lines: ClfLine[]): void {
     row.getCell(21).value = { formula: `IF($B${r}=$B${r - 1},0,SUMIF($B:$B,$B${r},$T:$T))` };
     row.getCell(21).numFmt = TON_FMT;
     row.getCell(22).value = {
-      formula: `IF(AND(D${r}=D${r - 1},C${r}=C${r - 1}),0,SUMIFS($T:$T,$C:$C,$C${r},$D:$D,$D${r}))`,
+      formula: `IF(AND(D${r}=D${r - 1},C${r}=C${r - 1},K${r}=K${r - 1}),0,SUMIFS($T:$T,$C:$C,$C${r},$D:$D,$D${r},$K:$K,$K${r}))`,
     };
     row.getCell(22).numFmt = TON_FMT;
     if (firstOfTrip) {
@@ -471,6 +474,7 @@ function writeNppLine(workbook: ExcelJS.Workbook, lines: ClfLine[]): void {
     writeHouses(row, 24, line);
     paintPartial(row, [9, 10], 8, line);
   });
+  applyBangKeSheetChrome(ws);
 }
 
 interface InvoiceRollup {
@@ -552,9 +556,9 @@ function rollupInvoices(lines: ClfLine[]): InvoiceRollup[] {
   let i = 0;
   while (i < invoices.length) {
     const start = i;
-    const trip = `${invoices[i].truckNo}__${invoices[i].invoiceDateIso}`;
+    const trip = billingTripKey(invoices[i].truckNo, invoices[i].invoiceDateIso, invoices[i].khungGia);
     let tons = 0;
-    while (i < invoices.length && `${invoices[i].truckNo}__${invoices[i].invoiceDateIso}` === trip) {
+    while (i < invoices.length && billingTripKey(invoices[i].truckNo, invoices[i].invoiceDateIso, invoices[i].khungGia) === trip) {
       tons += invoices[i].invoiceTons;
       i++;
     }
@@ -623,9 +627,9 @@ function writeCover(
   let i = 0;
   while (i < invoices.length) {
     const start = i;
-    const trip = `${invoices[i].truckNo}__${invoices[i].invoiceDateIso}`;
+    const trip = billingTripKey(invoices[i].truckNo, invoices[i].invoiceDateIso, invoices[i].khungGia);
     const blockStart = rowIdx;
-    while (i < invoices.length && `${invoices[i].truckNo}__${invoices[i].invoiceDateIso}` === trip) {
+    while (i < invoices.length && billingTripKey(invoices[i].truckNo, invoices[i].invoiceDateIso, invoices[i].khungGia) === trip) {
       const inv = invoices[i];
       const first = i === start;
       const r = rowIdx;
@@ -693,6 +697,19 @@ function writeCover(
     total.getCell(25).value = invoices[start].khuVuc;
     rowIdx += 1;
   }
+  applyBangKeSheetChrome(ws);
+}
+
+function clfTripFields(line: ClfLine): TripSortFields {
+  return {
+    actualDest: line.actualDest,
+    feeBocXep: line.feeBocXep,
+    truckNo: line.truckNo,
+    dealer: line.dealer,
+    tripDateIso: line.invoiceDateIso,
+    invoiceNo: line.invoiceNo,
+    khungGia: line.khungGia,
+  };
 }
 
 function uniqueInvoices(lines: ClfLine[]): number {
@@ -716,22 +733,26 @@ export async function processClfWorkbook(inputBuffer: Buffer): Promise<ProcessCl
   const all = [...sthi, ...tinh, ...npp, ...uni];
   await enrichLines(all);
 
-  const nppManual = npp.filter((line) => isManualInvoice(line.invoiceNo));
-  const nppNumbered = npp.filter((line) => !isManualInvoice(line.invoiceNo));
+  const sthiSorted = sortByTrip(sthi, clfTripFields);
+  const tinhSorted = sortByTrip(tinh, clfTripFields);
+  const uniSorted = sortByTrip(uni, clfTripFields);
+  const nppSorted = sortByTrip(npp, clfTripFields);
+  const nppManual = sortByTrip(npp.filter((line) => isManualInvoice(line.invoiceNo)), clfTripFields);
+  const nppNumbered = sortByTrip(npp.filter((line) => !isManualInvoice(line.invoiceNo)), clfTripFields);
 
   const removeNames = workbook.worksheets
     .filter((ws) => !KEEP_SHEETS.has(ws.name.trim().toLowerCase()))
     .map((ws) => ws.name);
   for (const sheetName of removeNames) workbook.removeWorksheet(sheetName);
 
-  writeRichLine(workbook, 'STHI', sthi, 'space', 'divide', true);
-  writeCover(workbook, 'STHI (2)', sthi, 'calofic', false, 'divide');
-  writeRichLine(workbook, 'TINH', tinh, 'space', 'multiply', false);
-  writeCover(workbook, 'TINH (2)', tinh, 'calofic', true, 'multiply');
-  writeNppLine(workbook, npp);
-  writeRichLine(workbook, 'STHI (uni)', uni, 'xe', 'divide', false);
-  writeCover(workbook, 'STHI (uni) (2)', uni, 'clv', false, 'divide');
-  writeRichLine(workbook, 'NPP1', npp, 'space', 'multiply', false);
+  writeRichLine(workbook, 'STHI', sthiSorted, 'space', 'divide', true);
+  writeCover(workbook, 'STHI (2)', sthiSorted, 'calofic', false, 'divide');
+  writeRichLine(workbook, 'TINH', tinhSorted, 'space', 'multiply', false);
+  writeCover(workbook, 'TINH (2)', tinhSorted, 'calofic', true, 'multiply');
+  writeNppLine(workbook, nppSorted);
+  writeRichLine(workbook, 'STHI (uni)', uniSorted, 'xe', 'divide', false);
+  writeCover(workbook, 'STHI (uni) (2)', uniSorted, 'clv', false, 'divide');
+  writeRichLine(workbook, 'NPP1', nppSorted, 'space', 'multiply', false);
   writeCover(workbook, 'NPP1 (2)', nppNumbered, 'calofic', true, 'multiply');
   writeCover(workbook, 'tn-aav-pa', nppManual, 'calofic', true, 'multiply');
 

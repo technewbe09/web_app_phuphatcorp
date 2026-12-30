@@ -1242,7 +1242,7 @@
       "supplierCode": "Mã nhà cung cấp",
       "feeType": "Loại phí",
       "zone": "Vùng",
-      "vehicleClass": "Khung xe",
+      "vehicleClass": "Khung giá",
       "amount": "Đơn giá (đồng)",
       "startDate": "Ngày bắt đầu",
       "endDate": "Ngày ngừng",
@@ -1270,8 +1270,8 @@
       "tinh": "Tỉnh"
     },
     "vehicle": {
-      "any": "Mọi khung xe",
-      "all": "Tất cả khung xe",
+      "any": "Mọi khung giá",
+      "all": "Tất cả khung giá",
       "le_2_5": "≤2.5 tấn",
       "gt_8_16": ">8-16 tấn",
       "gt_16_23": ">16-23 tấn",
@@ -1342,7 +1342,7 @@
       "stopDate": "Ngày ngừng không được trước ngày bắt đầu",
       "customer": "Chọn khách đang có trong danh sách",
       "zone": "Chọn vùng",
-      "vehicle": "Chọn khung xe"
+      "vehicle": "Chọn khung giá"
     },
     "reason": {
       "openExists": "Đã có phụ phí đang mở cùng điều kiện",

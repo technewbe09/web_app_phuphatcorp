@@ -185,6 +185,7 @@ describe('processClvWorkbook', () => {
     const tan = out.getWorksheet('clv tấn')!;
     expect(formulaOf(tan.getRow(3).getCell(31))).toBe('ROUND($Y3*SUM($AB3:$AD3),0)');
     expect(formulaOf(tan.getRow(3).getCell(24))).toContain('SUMIF');
+    expect(formulaOf(tan.getRow(3).getCell(25))).toContain('$N:$N');
     expect(tan.getRow(3).getCell(22).value).toBe(1200);
     expect(tan.getRow(3).getCell(36).value).toBe('TỈNH');
     expect(tan.getRow(4).getCell(39).value).toBeNull();
@@ -199,6 +200,12 @@ describe('processClvWorkbook', () => {
     await out.xlsx.load(buffer as any);
     const tanCover = out.getWorksheet('clv tấn (2)')!;
     expect(tanCover.getCell('A2').value).toContain('WILMAR CLV-PHUPHAT/2025');
+    const contractFill = tanCover.getCell('A1').fill;
+    expect(contractFill && contractFill.type === 'pattern' ? contractFill.fgColor?.argb : undefined).toBeUndefined();
+    const coverHeader = tanCover.getRow(13).getCell(4).fill;
+    expect(coverHeader && coverHeader.type === 'pattern' ? coverHeader.fgColor?.argb : undefined).toBe('FFE6E0EC');
+    const coverTotal = tanCover.getRow(16).getCell(1).fill;
+    expect(coverTotal && coverTotal.type === 'pattern' ? coverTotal.fgColor?.argb : undefined).toBe('FFF2DCDB');
     expect(String(tanCover.getCell('A1').value)).not.toContain('235');
     expect(tanCover.getCell('P2').value).toBe('BK số:');
     expect(tanCover.getRow(14).getCell(2).value).toBe('0001');
@@ -219,6 +226,33 @@ describe('processClvWorkbook', () => {
     expect(chuyen.getRow(15).getCell(3).value).toBe('Tổng cộng');
   });
 
+  it('splits one truck and day into one cover block per price frame', async () => {
+    const wb = new ExcelJS.Workbook();
+    const clv = wb.addWorksheet('CLV');
+    clv.addRow([]);
+    clv.addRow(HEADERS);
+    clv.addRow(line({ 1: '00178895', 3: '50E 32401', 7: '>8-16 tấn', 16: 290 }));
+    clv.addRow(line({ 1: '00173912', 3: '50E 32401', 7: '>8-16 tấn', 16: 1188 }));
+    clv.addRow(line({ 1: '00178885', 3: '50E 32401', 7: 'Pallet', 16: 0 }));
+    const { buffer } = await processClvWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+    const out = new ExcelJS.Workbook();
+    await out.xlsx.load(buffer as any);
+    const cover = out.getWorksheet('clv tấn (2)')!;
+    expect(cover.getRow(14).getCell(2).value).toBe('00178885');
+    expect(cover.getRow(14).getCell(11).value).toBe('Pallet');
+    expect(cover.getRow(14).getCell(14).value).toBe(0);
+    expect(cover.getRow(15).getCell(3).value).toBe('Tổng cộng');
+    expect(cover.getRow(16).getCell(2).value).toBe('00178895');
+    expect(cover.getRow(16).getCell(14).value).toBeCloseTo(1.478, 3);
+    expect(cover.getRow(17).getCell(2).value).toBe('00173912');
+    expect(cover.getRow(17).getCell(14).value).toBeNull();
+    expect(cover.getRow(18).getCell(3).value).toBe('Tổng cộng');
+    const tan = out.getWorksheet('clv tấn')!;
+    expect(formulaOf(tan.getRow(3).getCell(25))).toBe(
+      'IF(AND(E3=E2,D3=D2,N3=N2),0,SUMIFS($W:$W,$D:$D,$D3,$E:$E,$E3,$N:$N,$N3))',
+    );
+  });
+
   it('paints a partial customer match yellow and notes the matched address', async () => {
     const { buffer } = await processClvWorkbook(await workbookBuffer());
     const out = new ExcelJS.Workbook();
@@ -226,6 +260,29 @@ describe('processClvWorkbook', () => {
     const cell = out.getWorksheet('clv tấn')!.getRow(3).getCell(13);
     expect(cell.fill).toMatchObject({ fgColor: { argb: 'FFFFEB9C' } });
     expect(cell.note).toBe('Địa chỉ khớp DB');
+  });
+
+  it('sorts clv tấn trips by actual destination', async () => {
+    jest.spyOn(bangKeThoPricingLookup, 'lookupCustomer').mockImplementation(async (params) => ({
+      diem_tra_hang: 'Đại lý',
+      tuyen_phuong: params.tenKhachHang === 'An' ? 'An Giang' : 'Zeta',
+      diem_giao_hang_tinh_phi: 'X',
+      customer_id: 1,
+      is_partial_match: false,
+      matched_address: '',
+    }));
+    const wb = new ExcelJS.Workbook();
+    const clv = wb.addWorksheet('CLV');
+    clv.addRow([]);
+    clv.addRow(HEADERS);
+    clv.addRow(line({ 1: 'Z1', 3: '85H 01932', 5: 'Zeta' }));
+    clv.addRow(line({ 1: 'A1', 3: '47H 02023', 5: 'An' }));
+    const { buffer } = await processClvWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+    const out = new ExcelJS.Workbook();
+    await out.xlsx.load(buffer as any);
+    const tan = out.getWorksheet('clv tấn')!;
+    expect(tan.getRow(3).getCell(3).value).toBe('A1');
+    expect(tan.getRow(4).getCell(3).value).toBe('Z1');
   });
 });
 
